@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+import { createGlyphSheet } from './glyph-sheet'
+
 /* ── PhysarumBackground ───────────────────────────────────────────────
  * Breathing black clouds and an ASCII slime-mold organism, inked onto
  * the page itself.
@@ -95,13 +97,15 @@ import { useEffect, useRef, useState } from 'react'
 const RAMP =
     ' .`\'^",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCQ0OZmwqpdbkhao*#MW&8%B@$'
 
-/* One string per ramp glyph, built once, and the ONLY strings the
- * canvas ever draws. Safari on iOS keeps every distinct string handed
- * to fillText: inking each row as one string — a new, never-repeated
+/* One string per ramp glyph, built once — the ONLY strings ever drawn
+ * as text. Safari on iOS keeps every distinct string handed to
+ * fillText: inking each row as one string — a new, never-repeated
  * string per row per tick, thousands a second — grew the tab by
  * megabytes a second until iOS killed it ("A problem repeatedly
- * occurred"). Drawn a glyph at a time, the set of strings is these
- * ~70, forever. */
+ * occurred"). The organism is inked by a GlyphSheet (glyph-sheet.ts):
+ * these ~70 glyphs are rasterized into an atlas once per grid and a
+ * shader stamps them, one draw call a tick. Without WebGL the 2D
+ * fallback draws them a glyph at a time — still only these strings. */
 const GLYPHS = Array.from(RAMP)
 
 /* ── Tunables ───────────────────────────────────────────────────────── */
@@ -210,6 +214,13 @@ const CLOUD_FILL = '#000000' /* clouds are black; text on them is white */
  * cloud; the painted .cloud-zone anchor under it flips via CSS in the
  * same frame (see globals.css — the two must stay in lockstep). */
 const CLOUD_HOT = '#ff00cc'
+/* the same three colors as straight RGBA in 0..1, for the GlyphSheet —
+ * keep in lockstep with the CSS strings above */
+const SHEET_COLORS = {
+    ink: [1, 0, 0.8, 0.9],
+    cloud: [0, 0, 0, 1],
+    hot: [1, 0, 0.8, 1]
+} satisfies Parameters<typeof createGlyphSheet>[2]
 
 type Zone = {
     el: Element
@@ -357,13 +368,23 @@ export default function PhysarumBackground() {
     useEffect(() => {
         const canvas = canvasRef.current
         if (!canvas || reduced) return
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return
         /* the `reduced` state lags one commit behind the media query on
          * first mount — read the query directly too, so a reduced-motion
          * visit never allocates the world or flips data-organism at all */
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches)
             return
+        /* Ink through the GlyphSheet (WebGL, one draw call a tick)
+         * wherever it exists; a 2D context drawing glyph by glyph is
+         * the fallback. A canvas holds ONE context type for life, so
+         * the choice is made once, here. */
+        const sheet = createGlyphSheet(canvas, GLYPHS, SHEET_COLORS)
+        const ctx = sheet ? null : canvas.getContext('2d')
+        if (!sheet && !ctx) return
+        /* text is measured off-canvas: the sheet's canvas has no 2D
+         * context to ask */
+        const measure = document.createElement('canvas').getContext('2d')
+        /* the sheet's cell buffer: [glyph, fill] per cell — see resize */
+        let cells: Uint8Array = new Uint8Array(0)
         /* announce the running organism — globals.css keys canvas-only
          * styles off this attribute, so no-JS and reduced-motion pages
          * (which never set it) keep their painted-fallback layout. Set
@@ -643,7 +664,11 @@ export default function PhysarumBackground() {
             const cand = Math.min(
                 window.devicePixelRatio || 1,
                 DPR_CAP,
-                Math.sqrt(AREA_MAX / Math.max(1, cssW * capH))
+                Math.sqrt(AREA_MAX / Math.max(1, cssW * capH)),
+                /* and until neither side outgrows what the GPU can
+                 * back — past that a WebGL canvas silently renders
+                 * into a smaller buffer */
+                sheet ? sheet.maxDim / Math.max(1, cssW, capH) : Infinity
             )
             const w = Math.floor(cssW * cand)
             const h = Math.floor(capH * cand)
@@ -665,9 +690,15 @@ export default function PhysarumBackground() {
             canvas.height = h
             canvas.style.width = `${cssW}px`
             canvas.style.height = `${capH}px`
-            ctx.font = `${CH * 0.9}px ui-monospace, Menlo, monospace`
-            ctx.textBaseline = 'top'
-            CW = ctx.measureText('M').width /* measured, never assumed */
+            const font = `${CH * 0.9}px ui-monospace, Menlo, monospace`
+            if (ctx) {
+                /* sizing the canvas reset the 2D state */
+                ctx.font = font
+                ctx.textBaseline = 'top'
+            }
+            if (measure) measure.font = font
+            /* measured, never assumed */
+            CW = measure ? measure.measureText('M').width : 0
             if (!(CW > 0)) CW = CH * 0.6 /* a 0 would make the grid infinite */
             const oldGw = gw
             const oldDh = dh
@@ -682,6 +713,7 @@ export default function PhysarumBackground() {
             cloudM = new Uint8Array(gw * dh)
             mask = new Uint8Array(gw * dh)
             fadeF = new Float32Array(gw * dh)
+            if (sheet) cells = sheet.resize(gw, dh, CW, CH, font)
             updateWindow()
             remap(oldGw, oldDh) /* the colony survives the new grid */
             /* the stored client point predates the reflow (browser
@@ -953,6 +985,21 @@ export default function PhysarumBackground() {
             return h - Math.floor(h)
         }
 
+        /* a cell's glyph: its index into GLYPHS (0 = blank). Fade is 0
+         * in cloud and buffer, so both go blank through the same path;
+         * mold density feathers up across FADE. */
+        const glyphAt = (x: number, y: number): number => {
+            const i = y * gw + x
+            let v = Math.max(
+                0,
+                Math.min(1, (trail[i]! / RENDER_DIV) * fadeF[i]!)
+            )
+            if (v < CUT) return 0
+            v = (v - CUT) / (1 - CUT)
+            v = Math.max(0, Math.min(1, v + (hash(x, y) - 0.5) * 0.08))
+            return Math.min(GLYPHS.length - 1, Math.floor(v * GLYPHS.length))
+        }
+
         const paintRows = (y0: number, y1: number) => {
             /* transparent canvas: the page's own white shows wherever
              * nothing is painted. Rows are inked at their ABSOLUTE
@@ -962,6 +1009,20 @@ export default function PhysarumBackground() {
             const top = Math.max(0, y0)
             const bot = Math.min(dh, y1)
             if (bot <= top) return
+            if (sheet) {
+                /* write the rows' cells; the sheet uploads them and
+                 * re-inks the canvas in one draw call */
+                for (let y = top; y < bot; y++) {
+                    for (let x = 0; x < gw; x++) {
+                        const i = y * gw + x
+                        cells[2 * i] = glyphAt(x, y)
+                        cells[2 * i + 1] = cloudM[i]!
+                    }
+                }
+                sheet.draw(top, bot)
+                return
+            }
+            if (!ctx) return
             ctx.clearRect(0, top * CH, canvas.width, (bot - top) * CH)
             /* cloud pass: solid cells, row runs batched into single
              * rects (+1px overlap so no seams), colored per run */
@@ -979,31 +1040,12 @@ export default function PhysarumBackground() {
                     x = xEnd - 1
                 }
             }
-            /* glyph pass — fade is 0 in cloud and buffer, so both go
-             * blank through the same path; mold density feathers up
-             * across FADE. ONE GLYPH PER fillText, each at its cell's
-             * own x — never a row string (see GLYPHS): the monospace
-             * advance is CW, so the ink lands exactly where a row
-             * string would have put it. */
+            /* glyph pass: ONE GLYPH PER fillText, each at its cell's
+             * own x — never a row string (see GLYPHS) */
             ctx.fillStyle = INK
             for (let y = top; y < bot; y++) {
                 for (let x = 0; x < gw; x++) {
-                    let v = Math.max(
-                        0,
-                        Math.min(
-                            1,
-                            (trail[y * gw + x]! / RENDER_DIV) *
-                                fadeF[y * gw + x]!
-                        )
-                    )
-                    if (v < CUT) continue
-                    v = (v - CUT) / (1 - CUT)
-                    v = Math.max(0, Math.min(1, v + (hash(x, y) - 0.5) * 0.08))
-                    const g = Math.min(
-                        GLYPHS.length - 1,
-                        Math.floor(v * GLYPHS.length)
-                    )
-                    /* glyph 0 is the space — nothing to ink */
+                    const g = glyphAt(x, y)
                     if (g > 0) ctx.fillText(GLYPHS[g]!, x * CW, y * CH)
                 }
             }
@@ -1368,6 +1410,7 @@ export default function PhysarumBackground() {
             document.removeEventListener('visibilitychange', onVisibility)
             mo.disconnect()
             zoneRO.disconnect()
+            sheet?.dispose()
             for (const z of zoneRects) z.el.removeAttribute('data-cloud-hot')
             document.documentElement.style.cursor = ''
             document.documentElement.removeAttribute('data-organism')
