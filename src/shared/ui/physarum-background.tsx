@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+import { buildGlyphAtlas, glyphFont, GLYPH_COUNT } from './glyph-atlas'
+import { isMoldCovering } from './mold-transition'
+
+import type { GlyphAtlas } from './glyph-atlas'
+
 /* ── PhysarumBackground ───────────────────────────────────────────────
  * Breathing black clouds and an ASCII slime-mold organism, inked onto
  * the page itself.
@@ -91,19 +96,6 @@ import { useEffect, useRef, useState } from 'react'
  * Reduced motion: no canvas at all — painted rectangles, no glyphs,
  * no animation. Hidden tabs consume no frames (visibilitychange). */
 
-/* density ramp, sparse -> dense (~70 glyphs, classic ASCII-art luminance ramp) */
-const RAMP =
-    ' .`\'^",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCQ0OZmwqpdbkhao*#MW&8%B@$'
-
-/* One string per ramp glyph, built once, and the ONLY strings the
- * canvas ever draws. Safari on iOS keeps every distinct string handed
- * to fillText: inking each row as one string — a new, never-repeated
- * string per row per tick, thousands a second — grew the tab by
- * megabytes a second until iOS killed it ("A problem repeatedly
- * occurred"). Drawn a glyph at a time, the set of strings is these
- * ~70, forever. */
-const GLYPHS = Array.from(RAMP)
-
 /* ── Tunables ───────────────────────────────────────────────────────── */
 
 /* cell geometry: character cell height in CSS px; width is MEASURED */
@@ -179,6 +171,12 @@ const STEP_HZ = 60 /* the sim's parameters are tuned per 60Hz step */
 const TICK_HZ = 30
 const TICK_HZ_COARSE = 20
 const MAX_TICKS = 2 /* cap catch-up after jank — drop time, don't spiral */
+/* The bands BREATHE far slower than the colony crawls — the fastest
+ * octave turns over in ~6s, and the edge is quantized to whole cells —
+ * so the distance field is re-cut at MASK_HZ, not every tick. It was
+ * the single most expensive thing a tick did. A hover flip or a layout
+ * change still re-cuts immediately. */
+const MASK_HZ = 10
 const DT_CLAMP = 100 /* ms — returning from a hidden tab isn't jank */
 
 /* ── Document grid ───────────────────────────────────────────────────
@@ -210,6 +208,11 @@ const CLOUD_FILL = '#000000' /* clouds are black; text on them is white */
  * cloud; the painted .cloud-zone anchor under it flips via CSS in the
  * same frame (see globals.css — the two must stay in lockstep). */
 const CLOUD_HOT = '#ff00cc'
+
+/* what a cell currently shows on the canvas: a ramp glyph index
+ * (0 = blank page), or one of the two cloud fills */
+const SHOWN_CLOUD = 254
+const SHOWN_HOT = 255
 
 type Zone = {
     el: Element
@@ -379,6 +382,7 @@ export default function PhysarumBackground() {
             : TICK_HZ
         const tickMs = 1000 / tickHz
         const stepsPerTick = Math.round(STEP_HZ / tickHz)
+        const maskEvery = Math.max(1, Math.round(tickHz / MASK_HZ))
 
         /* render density: the device ratio, capped, then reduced if the
          * document-sized canvas would exceed AREA_MAX — set in resize() */
@@ -397,6 +401,24 @@ export default function PhysarumBackground() {
         let cloudM = new Uint8Array(0) /* 0 none, 1 black cloud, 2 hot cloud */
         let mask = new Uint8Array(0) /* 1 = sim exclusion (cloud + buffer) */
         let fadeF = new Float32Array(0) /* render attenuation outside buffer */
+        /* ── What is on the canvas ───────────────────────────────────
+         * shown[i] is what cell i currently displays (see SHOWN_*).
+         * paintRows inks only cells whose value CHANGED since the last
+         * paint — a settled cloud interior, the empty page and every
+         * unchanged glyph cost nothing, where a clear-and-redraw of
+         * the whole live window every tick re-filled every blob and
+         * re-inked every glyph. It must mirror the canvas exactly:
+         * zeroed whenever the backing store is (re)allocated or
+         * cleared, and nothing but paintRows draws on the canvas.
+         *
+         * Cells snap to WHOLE device pixels (colX / rowY) so one cell
+         * can be cleared and re-inked without shaving its neighbors'
+         * antialiased edges, and adjacent cloud cells abut seamlessly. */
+        let shown = new Uint8Array(0)
+        let rowCode = new Uint8Array(0) /* scratch: one row's wanted values */
+        let colX = new Int32Array(1) /* device-px left edge of each column */
+        let rowY = new Int32Array(1) /* device-px top edge of each row */
+        let atlas: GlyphAtlas | null = null
         const zoneRects: Zone[] = []
 
         /* layout bookkeeping: the document height last seen (the
@@ -665,10 +687,19 @@ export default function PhysarumBackground() {
             canvas.height = h
             canvas.style.width = `${cssW}px`
             canvas.style.height = `${capH}px`
-            ctx.font = `${CH * 0.9}px ui-monospace, Menlo, monospace`
-            ctx.textBaseline = 'top'
+            ctx.font = glyphFont(CH)
+            const oldCW = CW
             CW = ctx.measureText('M').width /* measured, never assumed */
             if (!(CW > 0)) CW = CH * 0.6 /* a 0 would make the grid infinite */
+            /* same cell size (the usual case: the document grew a
+             * chunk) — the rasterized ramp is still good */
+            if (
+                !atlas ||
+                CW !== oldCW ||
+                atlas.th !== Math.max(1, Math.ceil(CH))
+            ) {
+                atlas = buildGlyphAtlas(CW, CH, INK)
+            }
             const oldGw = gw
             const oldDh = dh
             /* ceil: the cell grid covers the full canvas, so a blob can
@@ -682,6 +713,13 @@ export default function PhysarumBackground() {
             cloudM = new Uint8Array(gw * dh)
             mask = new Uint8Array(gw * dh)
             fadeF = new Float32Array(gw * dh)
+            /* setting width/height wiped the canvas — so nothing shows */
+            shown = new Uint8Array(gw * dh)
+            rowCode = new Uint8Array(gw)
+            colX = new Int32Array(gw + 1)
+            for (let x = 0; x <= gw; x++) colX[x] = Math.round(x * CW)
+            rowY = new Int32Array(dh + 1)
+            for (let y = 0; y <= dh; y++) rowY[y] = Math.round(y * CH)
             updateWindow()
             remap(oldGw, oldDh) /* the colony survives the new grid */
             /* the stored client point predates the reflow (browser
@@ -709,15 +747,30 @@ export default function PhysarumBackground() {
          * hover hit test below reads it, so paint and hit test share
          * ONE field: they can differ only by the render's half-cell
          * quantization (a cell inks by its center), never drift. */
-        const cloudEdge = (z: Zone, x: number, y: number, t: number) => {
+        const zoneDx = (z: Zone, x: number) => {
             /* distances from the CELL CENTER — measuring from the
              * top-left corner would bias every blob one cell down
              * and right */
-            const yc = y + 0.5
             const xc = x + 0.5
-            const dy = yc < z.y0 ? z.y0 - yc : yc > z.y1 ? yc - z.y1 : 0
-            const dx =
-                (xc < z.x0 ? z.x0 - xc : xc > z.x1 ? xc - z.x1 : 0) * kxOf(z)
+            return (xc < z.x0 ? z.x0 - xc : xc > z.x1 ? xc - z.x1 : 0) * kxOf(z)
+        }
+        const zoneDy = (z: Zone, y: number) => {
+            const yc = y + 0.5
+            return yc < z.y0 ? z.y0 - yc : yc > z.y1 ? yc - z.y1 : 0
+        }
+        const cloudEdge = (z: Zone, x: number, y: number, t: number) =>
+            edgeFrom(z, x, y, t, zoneDx(z, x), zoneDy(z, y))
+        /* the same field, given the cell's rect distances — updateMask
+         * computes those itself to skip cells the noise can't affect */
+        const edgeFrom = (
+            z: Zone,
+            x: number,
+            y: number,
+            t: number,
+            dx: number,
+            dy: number
+        ) => {
+            const yc = y + 0.5
             const d = Math.sqrt(dx * dx + dy * dy)
             /* three octaves, diagonal wave directions so every
              * edge orientation undulates: swell, wave, ripple */
@@ -767,9 +820,25 @@ export default function PhysarumBackground() {
                 const bx1 = Math.min(gw - 1, Math.ceil(z.x1 + reach / kx))
                 const by0 = Math.max(top, Math.floor(z.y0 - reach))
                 const by1 = Math.min(bot - 1, Math.ceil(z.y1 + reach))
+                /* the noise only decides cells in a thin shell around
+                 * the edge. Beyond the farthest the edge can billow
+                 * plus buffer and fade, a cell is untouched; inside
+                 * the element's own rect it is always cloud. Neither
+                 * needs the three sines — and for a card-sized blob
+                 * that is most of its box. */
+                const maxOff = z.pad + z.wob * CREST
+                const far = maxOff + z.buffer + z.fade
                 for (let y = by0; y <= by1; y++) {
+                    const dy = zoneDy(z, y)
+                    if (dy >= far) continue
                     for (let x = bx0; x <= bx1; x++) {
-                        const e = cloudEdge(z, x, y, t)
+                        const dx = zoneDx(z, x)
+                        const d2 = dx * dx + dy * dy
+                        if (d2 >= far * far) continue
+                        const e =
+                            d2 === 0 && z.pad > 0
+                                ? -1
+                                : edgeFrom(z, x, y, t, dx, dy)
                         const i = y * gw + x
                         if (e < 0) {
                             if (z.paint) cloudM[i] = z.hot ? 2 : 1
@@ -958,53 +1027,85 @@ export default function PhysarumBackground() {
              * nothing is painted. Rows are inked at their ABSOLUTE
              * document positions — the canvas IS the page, so there is
              * no scroll offset, no translate, nothing to chase. Rows
-             * outside [y0, y1) keep their existing ink. */
+             * outside [y0, y1) keep their existing ink — and so does
+             * every cell inside whose value hasn't changed (see
+             * `shown`). */
             const top = Math.max(0, y0)
             const bot = Math.min(dh, y1)
-            if (bot <= top) return
-            ctx.clearRect(0, top * CH, canvas.width, (bot - top) * CH)
-            /* cloud pass: solid cells, row runs batched into single
-             * rects (+1px overlap so no seams), colored per run */
+            const img = atlas?.img
+            const pitch = atlas?.pitch ?? 0
             for (let y = top; y < bot; y++) {
+                const row = y * gw
+                /* what each cell of this row SHOULD show. Fade is 0 in
+                 * cloud and buffer, so both go blank through the same
+                 * path; mold density feathers up across FADE. */
+                let dirty = false
                 for (let x = 0; x < gw; x++) {
-                    const v = cloudM[y * gw + x]
-                    if (!v) continue
-                    /* a run ends where the value changes (black → hot),
-                     * so step back one: the outer x++ lands on the next
-                     * run's first cell, which still needs painting */
-                    let xEnd = x
-                    while (xEnd < gw && cloudM[y * gw + xEnd] === v) xEnd++
-                    ctx.fillStyle = v === 2 ? CLOUD_HOT : CLOUD_FILL
-                    ctx.fillRect(x * CW, y * CH, (xEnd - x) * CW + 1, CH + 1)
-                    x = xEnd - 1
+                    const i = row + x
+                    let code = 0
+                    const c = cloudM[i]!
+                    if (c) {
+                        code = c === 2 ? SHOWN_HOT : SHOWN_CLOUD
+                    } else {
+                        let v = (trail[i]! / RENDER_DIV) * fadeF[i]!
+                        if (v >= CUT) {
+                            if (v > 1) v = 1
+                            v =
+                                (v - CUT) / (1 - CUT) +
+                                (hash(x, y) - 0.5) * 0.08
+                            code =
+                                v <= 0
+                                    ? 0
+                                    : v >= 1
+                                      ? GLYPH_COUNT - 1
+                                      : Math.floor(v * GLYPH_COUNT)
+                        }
+                    }
+                    rowCode[x] = code
+                    if (code !== shown[i]) dirty = true
                 }
-            }
-            /* glyph pass — fade is 0 in cloud and buffer, so both go
-             * blank through the same path; mold density feathers up
-             * across FADE. ONE GLYPH PER fillText, each at its cell's
-             * own x — never a row string (see GLYPHS): the monospace
-             * advance is CW, so the ink lands exactly where a row
-             * string would have put it. */
-            ctx.fillStyle = INK
-            for (let y = top; y < bot; y++) {
+                if (!dirty) continue
+                const py = rowY[y]!
+                const ph = rowY[y + 1]! - py
                 for (let x = 0; x < gw; x++) {
-                    let v = Math.max(
-                        0,
-                        Math.min(
-                            1,
-                            (trail[y * gw + x]! / RENDER_DIV) *
-                                fadeF[y * gw + x]!
+                    const code = rowCode[x]!
+                    if (code === shown[row + x]) continue
+                    if (code >= SHOWN_CLOUD) {
+                        /* a run of changed cells of one fill: one rect */
+                        let xEnd = x + 1
+                        while (
+                            xEnd < gw &&
+                            rowCode[xEnd] === code &&
+                            shown[row + xEnd] !== code
                         )
+                            xEnd++
+                        ctx.fillStyle =
+                            code === SHOWN_HOT ? CLOUD_HOT : CLOUD_FILL
+                        ctx.fillRect(colX[x]!, py, colX[xEnd]! - colX[x]!, ph)
+                        shown.fill(code, row + x, row + xEnd)
+                        x = xEnd - 1
+                        continue
+                    }
+                    /* a run of changed page cells: wipe it once, then
+                     * blit each cell's glyph tile (blank cells are
+                     * done at the wipe) */
+                    let xEnd = x + 1
+                    while (
+                        xEnd < gw &&
+                        rowCode[xEnd]! < SHOWN_CLOUD &&
+                        rowCode[xEnd] !== shown[row + xEnd]
                     )
-                    if (v < CUT) continue
-                    v = (v - CUT) / (1 - CUT)
-                    v = Math.max(0, Math.min(1, v + (hash(x, y) - 0.5) * 0.08))
-                    const g = Math.min(
-                        GLYPHS.length - 1,
-                        Math.floor(v * GLYPHS.length)
-                    )
-                    /* glyph 0 is the space — nothing to ink */
-                    if (g > 0) ctx.fillText(GLYPHS[g]!, x * CW, y * CH)
+                        xEnd++
+                    ctx.clearRect(colX[x]!, py, colX[xEnd]! - colX[x]!, ph)
+                    for (let k = x; k < xEnd; k++) {
+                        const g = rowCode[k]!
+                        shown[row + k] = g
+                        if (g === 0 || !img) continue
+                        const px = colX[k]!
+                        const pw = colX[k + 1]! - px
+                        ctx.drawImage(img, g * pitch, 0, pw, ph, px, py, pw, ph)
+                    }
+                    x = xEnd - 1
                 }
             }
         }
@@ -1246,6 +1347,7 @@ export default function PhysarumBackground() {
          * other frame costs nothing at all. */
         let acc = 0
         let lastT = 0
+        let tickCount = 0
 
         const loop = (tMs: number) => {
             if (!running) return
@@ -1263,6 +1365,7 @@ export default function PhysarumBackground() {
                  * CURRENT window — a DOM swap or a focus-driven scroll
                  * can't wait a tick either. A change re-inks the
                  * window without advancing the sim. */
+                if (isMoldCovering()) return
                 if (zonesDirty) remeasure(t)
                 if (refreshHot(t)) {
                     updateWindow()
@@ -1275,6 +1378,10 @@ export default function PhysarumBackground() {
             let ticks = Math.floor(acc / tickMs)
             acc -= ticks * tickMs
             ticks = Math.min(ticks, MAX_TICKS)
+            /* a page transition is flooding (or has covered) the
+             * screen: the organism holds still under it and leaves the
+             * whole frame budget to the transition */
+            if (isMoldCovering()) return
 
             /* the document can grow under us (images, fonts) — cheap
              * height compare; the canvas reallocates only on a chunk
@@ -1283,9 +1390,10 @@ export default function PhysarumBackground() {
                 resize()
             }
             if (zonesDirty) remeasure(t)
-            refreshHot(t)
+            const hotChanged = refreshHot(t)
             updateWindow()
-            updateMask(t) /* everything breathes together */
+            /* everything breathes together — at MASK_HZ (see there) */
+            if (hotChanged || tickCount++ % maskEvery === 0) updateMask(t)
             for (let k = 0; k < ticks * stepsPerTick; k++) step()
             paintRows(winTop, winBot)
         }
@@ -1350,7 +1458,15 @@ export default function PhysarumBackground() {
         /* no burning battery in background tabs */
         const onVisibility = () => {
             cancelAnimationFrame(raf)
-            if (!document.hidden && running) raf = requestAnimationFrame(loop)
+            if (document.hidden || !running) return
+            /* iOS can drop a backgrounded tab's canvas contents. The
+             * painter only inks what changed, so it would never notice
+             * — wipe canvas and record together and let the next
+             * paint re-ink the page from scratch. */
+            ctx.clearRect(0, 0, canvas.width, canvas.height)
+            shown.fill(0)
+            zonesDirty = true
+            raf = requestAnimationFrame(loop)
         }
         document.addEventListener('visibilitychange', onVisibility)
 
