@@ -689,8 +689,13 @@ export default function PhysarumBackground() {
             canvas.style.height = `${capH}px`
             ctx.font = glyphFont(CH)
             const oldCW = CW
-            CW = ctx.measureText('M').width /* measured, never assumed */
-            if (!(CW > 0)) CW = CH * 0.6 /* a 0 would make the grid infinite */
+            /* measured, never assumed — then snapped to WHOLE device
+             * pixels: every column is exactly one atlas tile wide, so
+             * a blitted glyph is never shaved by a narrower cell. (The
+             * grid is the organism's own construct; half a pixel of
+             * letterspacing is invisible.) */
+            CW = Math.round(ctx.measureText('M').width)
+            if (!(CW > 0)) CW = Math.max(1, Math.round(CH * 0.6))
             /* same cell size (the usual case: the document grew a
              * chunk) — the rasterized ramp is still good */
             if (
@@ -809,7 +814,17 @@ export default function PhysarumBackground() {
          * it against a different patch of noise. Rows outside the
          * window keep their last state: the frozen colony's bands
          * simply stop breathing offscreen. */
+        /* when, and for which window, the bands were last cut. The
+         * hover hit test reads the field at maskT — the silhouette
+         * actually on screen — not at the live clock, so paint and
+         * hit test never drift between cuts. */
+        let maskT = 0
+        let cutTop = -1
+        let cutBot = -1
         const updateMask = (t: number, top = winTop, bot = winBot) => {
+            maskT = t
+            cutTop = winTop
+            cutBot = winBot
             cloudM.fill(0, top * gw, bot * gw)
             mask.fill(0, top * gw, bot * gw)
             fadeF.fill(1, top * gw, bot * gw)
@@ -926,7 +941,8 @@ export default function PhysarumBackground() {
          * ink flip in the SAME frame, and the cursor turns into a
          * pointer wherever the page under it is blob. */
         let blobCursor = false
-        const refreshHot = (t: number) => {
+        const refreshHot = () => {
+            const t = maskT
             const [px, py] = docCell(pointer.cx, pointer.cy)
             let changed = false
             let inBlob = false
@@ -1003,7 +1019,7 @@ export default function PhysarumBackground() {
                     if (z.el.contains(e.target)) return
                 }
             }
-            const t = performance.now() / 1000
+            const t = maskT /* the silhouette on screen */
             const [px, py] = docCell(e.clientX, e.clientY)
             const [dx, dy] = docCell(down.cx, down.cy, down.sy)
             for (const z of zoneRects) {
@@ -1365,11 +1381,12 @@ export default function PhysarumBackground() {
                  * CURRENT window — a DOM swap or a focus-driven scroll
                  * can't wait a tick either. A change re-inks the
                  * window without advancing the sim. */
-                if (isMoldCovering()) return
                 if (zonesDirty) remeasure(t)
-                if (refreshHot(t)) {
+                if (isMoldCovering()) return
+                if (refreshHot()) {
+                    /* same silhouette (maskT), new colour */
                     updateWindow()
-                    updateMask(t)
+                    updateMask(maskT)
                     paintRows(winTop, winBot)
                 }
                 return
@@ -1380,8 +1397,14 @@ export default function PhysarumBackground() {
             ticks = Math.min(ticks, MAX_TICKS)
             /* a page transition is flooding (or has covered) the
              * screen: the organism holds still under it and leaves the
-             * whole frame budget to the transition */
-            if (isMoldCovering()) return
+             * whole frame budget to the transition. A pending
+             * re-ink still runs, once: layout moved, or the canvas
+             * was wiped on return to the tab, and the page's clouds
+             * must not stay missing around the advancing flood. */
+            if (isMoldCovering()) {
+                if (zonesDirty) remeasure(t)
+                return
+            }
 
             /* the document can grow under us (images, fonts) — cheap
              * height compare; the canvas reallocates only on a chunk
@@ -1390,10 +1413,19 @@ export default function PhysarumBackground() {
                 resize()
             }
             if (zonesDirty) remeasure(t)
-            const hotChanged = refreshHot(t)
             updateWindow()
-            /* everything breathes together — at MASK_HZ (see there) */
-            if (hotChanged || tickCount++ % maskEvery === 0) updateMask(t)
+            /* everything breathes together — at MASK_HZ (see there).
+             * Rows that just scrolled into the window carry the bands
+             * (and hover colour) of whenever they last left it, so a
+             * moved window re-cuts at once too. */
+            const due =
+                tickCount++ % maskEvery === 0 ||
+                winTop !== cutTop ||
+                winBot !== cutBot
+            /* the hit test must read the silhouette about to be drawn */
+            if (due) maskT = t
+            const hotChanged = refreshHot()
+            if (due || hotChanged) updateMask(maskT)
             for (let k = 0; k < ticks * stepsPerTick; k++) step()
             paintRows(winTop, winBot)
         }

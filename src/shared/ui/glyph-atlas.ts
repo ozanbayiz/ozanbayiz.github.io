@@ -49,11 +49,30 @@ export function buildGlyphAtlas(
     const ctx = img.getContext('2d')
     if (!ctx) return null
     ctx.font = glyphFont(ch)
-    ctx.textBaseline = 'top'
+    ctx.textBaseline = 'alphabetic'
     ctx.fillStyle = ink
+    /* Callers blit a cell-sized piece of each tile, and a snapped row
+     * can be a pixel shorter than the tile (floor vs ceil of a
+     * fractional height). So the ramp's ink is CENTERED vertically in
+     * the shortest row: measure the tallest ascent and deepest descent
+     * over the ramp and seat the shared baseline so that band sits
+     * mid-cell — no descender is shaved unless the ink is taller than
+     * the cell itself. Sideways every glyph keeps the font's own
+     * placement within its advance (callers snap the cell width to a
+     * whole pixel, so a column is always a full tile wide); centering
+     * each glyph's ink instead would wreck the monospace rhythm. */
+    const minH = Math.max(1, Math.floor(ch))
+    let asc = 0
+    let desc = 0
+    for (let g = 1; g < GLYPH_COUNT; g++) {
+        const m = ctx.measureText(RAMP[g]!)
+        asc = Math.max(asc, m.actualBoundingBoxAscent)
+        desc = Math.max(desc, m.actualBoundingBoxDescent)
+    }
+    const baseline = Math.round((minH - (asc + desc)) / 2 + asc)
     /* glyph 0 is the space — its tile stays empty */
     for (let g = 1; g < GLYPH_COUNT; g++) {
-        ctx.fillText(RAMP[g]!, g * pitch, 0)
+        ctx.fillText(RAMP[g]!, g * pitch, baseline)
     }
     return { img, pitch, tw, th }
 }

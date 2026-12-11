@@ -217,7 +217,9 @@ export default function MoldTransition() {
         }
         const precompute = (withDist: boolean) => {
             const n = s.gw * s.gh
-            if (fld.length !== n) {
+            /* edgeRow/colX/rowY are sized by gw and gh separately — a
+             * reshaped viewport can keep the same cell COUNT */
+            if (fld.length !== n || edgeRow.length !== s.gw) {
                 fld = new Float32Array(n)
                 dist = new Float32Array(n)
                 grain = new Float32Array(n)
@@ -380,8 +382,10 @@ export default function MoldTransition() {
             }
             s.ch = CELL_H * dpr
             ctx.font = glyphFont(s.ch)
-            s.cw = ctx.measureText('M').width
-            if (!(s.cw > 0)) s.cw = s.ch * 0.6
+            /* whole device px, like the physarum grid: every column
+             * is exactly one atlas tile wide */
+            s.cw = Math.round(ctx.measureText('M').width)
+            if (!(s.cw > 0)) s.cw = Math.max(1, Math.round(s.ch * 0.6))
             /* the rasterized ramps are per cell size */
             const key = `${s.cw}x${s.ch}`
             if (key !== atlasKey) {
