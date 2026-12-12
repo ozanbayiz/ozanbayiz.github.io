@@ -3,6 +3,10 @@
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef } from 'react'
 
+import { buildGlyphAtlas, glyphFont, GLYPH_COUNT } from './glyph-atlas'
+
+import type { GlyphAtlas } from './glyph-atlas'
+
 /* ── MoldTransition ───────────────────────────────────────────────────
  * Two organic page transitions on one overlay canvas.
  *
@@ -29,15 +33,6 @@ import { useEffect, useRef } from 'react'
  * Same cell grid and glyph ramp as the physarum background, so both
  * fronts read as the same organism. */
 
-/* density ramp, sparse -> dense — same as the physarum background */
-const RAMP =
-    ' .`\'^",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCQ0OZmwqpdbkhao*#MW&8%B@$'
-
-/* one string per glyph — the only strings ever drawn; iOS Safari
- * keeps every distinct string handed to fillText (see the note in
- * physarum-background.tsx), so the fringe is never drawn as rows */
-const GLYPHS = Array.from(RAMP)
-
 const CELL_H = 11 /* cell height, CSS px; width measured from the font */
 const DPR_CAP = 2
 const GROW_MS = 700 /* mold flood duration */
@@ -57,6 +52,13 @@ type Kind = 'grow' | 'melt'
 
 let triggerGrow: ((rect: DOMRect, href: string) => void) | null = null
 let triggerMelt: ((href: string) => void) | null = null
+
+/* true from the moment a transition starts covering the page until the
+ * cover begins to lift. The physarum background holds still for
+ * exactly that long: the flood needs the frame budget, and under a
+ * full cover the organism would be animating for nobody. */
+let covering = false
+export const isMoldCovering = () => covering
 
 /** Swallow the screen from `rect` with black mold, navigate to `href`
  * under the cover, dissolve to reveal it. Returns false when the
@@ -155,6 +157,7 @@ export default function MoldTransition() {
         if (s.phase === 'wait') {
             s.phase = s.kind === 'melt' ? 'fade' : 'reveal'
             s.t0 = performance.now()
+            covering = false /* the cover starts lifting */
         }
     }, [pathname])
 
@@ -189,48 +192,112 @@ export default function MoldTransition() {
             return n * 0.82 + spiral * 0.18
         }
 
-        /* draw the field: cells where `edge` > FRINGE are solid `fill`,
-         * cells where 0 < edge <= FRINGE get a ramp glyph in `ink`
-         * (denser near the solid mass) — one solid pass with row runs,
-         * one glyph pass, a glyph at a time */
+        /* Everything about a transition that does NOT change from
+         * frame to frame, computed once when it begins: the field, the
+         * distance from the card, the fringe's per-cell grain. A frame
+         * is then one subtraction per cell — evaluating the noise per
+         * cell per frame (it was sampled up to three times a cell) is
+         * what made the flood stutter on a phone. */
+        let fld = new Float32Array(0)
+        let dist = new Float32Array(0)
+        let grain = new Float32Array(0)
+        let edgeRow = new Float32Array(0) /* scratch: one row's edge values */
+        /* device-px cell edges, snapped whole so tiles blit crisply */
+        let colX = new Int32Array(1)
+        let rowY = new Int32Array(1)
+        const atlases = new Map<string, GlyphAtlas | null>()
+        let atlasKey = ''
+        const atlasFor = (ink: string) => {
+            let a = atlases.get(ink)
+            if (a === undefined) {
+                a = buildGlyphAtlas(s.cw, s.ch, ink)
+                atlases.set(ink, a)
+            }
+            return a
+        }
+        const precompute = (withDist: boolean) => {
+            const n = s.gw * s.gh
+            /* edgeRow/colX/rowY are sized by gw and gh separately — a
+             * reshaped viewport can keep the same cell COUNT */
+            if (fld.length !== n || edgeRow.length !== s.gw) {
+                fld = new Float32Array(n)
+                dist = new Float32Array(n)
+                grain = new Float32Array(n)
+                edgeRow = new Float32Array(s.gw)
+                colX = new Int32Array(s.gw + 1)
+                rowY = new Int32Array(s.gh + 1)
+            }
+            for (let x = 0; x <= s.gw; x++) colX[x] = Math.round(x * s.cw)
+            for (let y = 0; y <= s.gh; y++) rowY[y] = Math.round(y * s.ch)
+            for (let y = 0; y < s.gh; y++) {
+                for (let x = 0; x < s.gw; x++) {
+                    const i = y * s.gw + x
+                    fld[i] = field(x, y)
+                    grain[i] = (hash2(x, y) - 0.5) * 0.45
+                    if (withDist) dist[i] = cellDist(x + 0.5, y + 0.5)
+                }
+            }
+        }
+
+        /* draw one frame: the edge value of cell i is
+         *   base + fld[i] * kF + dist[i] * kD
+         * Cells where edge > FRINGE are solid `fill`; cells where
+         * 0 < edge <= FRINGE get a ramp glyph in `ink` (denser near
+         * the solid mass). Solid cells batch into row runs; glyphs
+         * blit from the atlas. */
         const drawField = (
-            edge: (x: number, y: number) => number,
+            base: number,
+            kF: number,
+            kD: number,
             fill: string,
             ink: string
         ) => {
             ctx.clearRect(0, 0, canvas.width, canvas.height)
+            const atlas = atlasFor(ink)
             ctx.fillStyle = fill
             for (let y = 0; y < s.gh; y++) {
+                const row = y * s.gw
+                const py = rowY[y]!
+                const ph = rowY[y + 1]! - py
                 for (let x = 0; x < s.gw; x++) {
-                    if (edge(x, y) <= FRINGE) continue
-                    let xEnd = x
-                    while (xEnd < s.gw && edge(xEnd, y) > FRINGE) xEnd++
-                    ctx.fillRect(
-                        x * s.cw,
-                        y * s.ch,
-                        (xEnd - x) * s.cw + 1,
-                        s.ch + 1
-                    )
-                    x = xEnd
+                    const i = row + x
+                    edgeRow[x] = base + fld[i]! * kF + (kD ? dist[i]! * kD : 0)
                 }
-            }
-            ctx.fillStyle = ink
-            for (let y = 0; y < s.gh; y++) {
                 for (let x = 0; x < s.gw; x++) {
-                    const e = edge(x, y)
-                    if (e <= 0 || e > FRINGE) continue
+                    const e = edgeRow[x]!
+                    if (e <= 0) continue
+                    if (e > FRINGE) {
+                        let xEnd = x + 1
+                        while (xEnd < s.gw && edgeRow[xEnd]! > FRINGE) xEnd++
+                        ctx.fillRect(colX[x]!, py, colX[xEnd]! - colX[x]!, ph)
+                        x = xEnd - 1
+                        continue
+                    }
+                    if (!atlas) continue
                     /* per-cell grain in the glyph choice — the fringe
                      * crumbles instead of grading smoothly */
-                    const v = Math.max(
-                        0,
-                        Math.min(1, e / FRINGE + (hash2(x, y) - 0.5) * 0.45)
-                    )
-                    const g = Math.min(
-                        GLYPHS.length - 1,
-                        Math.floor(v * GLYPHS.length)
-                    )
+                    const v = e / FRINGE + grain[row + x]!
+                    const g =
+                        v <= 0
+                            ? 0
+                            : v >= 1
+                              ? GLYPH_COUNT - 1
+                              : Math.floor(v * GLYPH_COUNT)
                     /* glyph 0 is the space — nothing to ink */
-                    if (g > 0) ctx.fillText(GLYPHS[g]!, x * s.cw, y * s.ch)
+                    if (g === 0) continue
+                    const px = colX[x]!
+                    const pw = colX[x + 1]! - px
+                    ctx.drawImage(
+                        atlas.img,
+                        g * atlas.pitch,
+                        0,
+                        pw,
+                        ph,
+                        px,
+                        py,
+                        pw,
+                        ph
+                    )
                 }
             }
         }
@@ -241,23 +308,14 @@ export default function MoldTransition() {
                 const p = Math.min(1, (now - s.t0) / GROW_MS)
                 /* ease-in: the mold creeps, then floods */
                 const R = p * p * (s.maxD + RAG + FRINGE)
-                drawField(
-                    (x, y) =>
-                        R - field(x, y) * RAG - cellDist(x + 0.5, y + 0.5),
-                    FILL,
-                    INK
-                )
+                drawField(R, -RAG, -1, FILL, INK)
                 if (p >= 1) toWait(now)
             } else if (s.phase === 'melt') {
                 const p = Math.min(1, (now - s.t0) / MELT_MS)
                 /* the noise field rises past the threshold in organic
                  * patches — the page melts into the white */
                 const T = p * (1 + FRINGE / RAG)
-                drawField(
-                    (x, y) => (T - field(x, y)) * RAG,
-                    MELT_FILL,
-                    MELT_INK
-                )
+                drawField(T * RAG, -RAG, 0, MELT_FILL, MELT_INK)
                 if (p >= 1) toWait(now)
             } else if (s.phase === 'wait') {
                 /* fully covered; hold the cover while the route loads */
@@ -266,13 +324,14 @@ export default function MoldTransition() {
                 if (now - s.holdT0 > HOLD_MAX_MS) {
                     s.phase = s.kind === 'melt' ? 'fade' : 'reveal'
                     s.t0 = now
+                    covering = false
                 }
             } else if (s.phase === 'reveal') {
                 const p = Math.min(1, (now - s.t0) / REVEAL_MS)
                 /* dissolve: the noise field sinks below the threshold in
                  * organic patches until nothing is left */
                 const T = p * (1 + FRINGE / RAG)
-                drawField((x, y) => (field(x, y) - T) * RAG + FRINGE, FILL, INK)
+                drawField(FRINGE - T * RAG, RAG, 0, FILL, INK)
                 if (p >= 1) return finish()
             } else if (s.phase === 'fade') {
                 const p = Math.min(1, (now - s.t0) / FADE_MS)
@@ -301,7 +360,12 @@ export default function MoldTransition() {
 
         const finish = () => {
             s.phase = 'idle'
+            covering = false
             ctx.clearRect(0, 0, canvas.width, canvas.height)
+            /* an idle overlay is a full-screen transparent layer the
+             * compositor would otherwise blend over every scrolled
+             * frame — take it out of the scene entirely */
+            canvas.style.visibility = 'hidden'
         }
 
         /* size the canvas and grid for a fresh transition — realloc
@@ -317,9 +381,17 @@ export default function MoldTransition() {
                 canvas.height = h
             }
             s.ch = CELL_H * dpr
-            ctx.font = `${s.ch * 0.9}px ui-monospace, Menlo, monospace`
-            ctx.textBaseline = 'top'
-            s.cw = ctx.measureText('M').width
+            ctx.font = glyphFont(s.ch)
+            /* whole device px, like the physarum grid: every column
+             * is exactly one atlas tile wide */
+            s.cw = Math.round(ctx.measureText('M').width)
+            if (!(s.cw > 0)) s.cw = Math.max(1, Math.round(s.ch * 0.6))
+            /* the rasterized ramps are per cell size */
+            const key = `${s.cw}x${s.ch}`
+            if (key !== atlasKey) {
+                atlasKey = key
+                atlases.clear()
+            }
             s.gw = Math.max(4, Math.ceil(canvas.width / s.cw))
             s.gh = Math.max(4, Math.ceil(canvas.height / s.ch))
             return dpr
@@ -330,6 +402,9 @@ export default function MoldTransition() {
             s.href = href
             s.fromPath = window.location.pathname
             s.phase = kind === 'melt' ? 'melt' : 'grow'
+            precompute(kind === 'grow')
+            covering = true
+            canvas.style.visibility = 'visible'
             s.t0 = performance.now()
             cancelAnimationFrame(s.raf)
             s.raf = requestAnimationFrame(loop)
@@ -373,6 +448,7 @@ export default function MoldTransition() {
         return () => {
             triggerGrow = null
             triggerMelt = null
+            covering = false
             cancelAnimationFrame(s.raf)
         }
         /* router is stable across renders; pathname is watched above */
@@ -386,7 +462,7 @@ export default function MoldTransition() {
             ref={canvasRef}
             aria-hidden='true'
             className='pointer-events-none fixed left-0 top-0 z-50 h-full w-full'
-            style={{ height: '100lvh' }}
+            style={{ height: '100lvh', visibility: 'hidden' }}
         />
     )
 }
