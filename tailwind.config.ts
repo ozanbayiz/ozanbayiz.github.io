@@ -22,7 +22,7 @@ export default {
                 serif: ['var(--font-xits)', 'serif'],
                 mono: ['var(--font-plex-mono)', 'monospace'],
                 display: ['var(--font-gothic)', 'serif'],
-                script: ['var(--font-calligra)', 'cursive'],
+                script: ['var(--font-calligra)', 'cursive']
             },
             colors: {
                 background: 'hsl(var(--background))',
@@ -39,8 +39,12 @@ export default {
                 input: 'hsl(var(--foreground))',
                 ring: 'hsl(var(--foreground))'
             },
+            /* `paper` is the reading size of .paper text (globals.css),
+             * for serif text set outside a .paper block, so every line
+             * of a page's reading text shares one size. */
             fontSize: {
-                '2xs': '0.6rem'
+                '2xs': '0.6rem',
+                paper: ['1.0625rem', '1.75']
             },
             /* The spacing scale — four sizes, each with one job. Values
              * (and seam's smooth growth) live in :root in globals.css;

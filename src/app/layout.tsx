@@ -2,8 +2,6 @@ import './globals.css'
 
 import localFont from 'next/font/local'
 
-import MoldTransition from '@/shared/ui/mold-transition'
-
 import type { Metadata } from 'next'
 
 /* Kept available as `font-serif` (e.g. for math-heavy article pages);
@@ -111,19 +109,9 @@ export default function RootLayout({
 }>) {
     return (
         <html lang='en'>
-            {/* relative: the physarum canvas's clipping wrapper sizes
-             * itself to the body with inset-0 — the body must be its
-             * containing block. */}
             <body
-                className={`${xits.variable} ${plexMono.variable} ${gothic.variable} ${calligra.variable} relative flex min-h-screen flex-col overflow-x-hidden font-sans antialiased`}
+                className={`${xits.variable} ${plexMono.variable} ${gothic.variable} ${calligra.variable} flex min-h-screen flex-col overflow-x-hidden font-sans antialiased`}
             >
-                {/* Card→page transition overlay: a project card's cloud
-                 * floods the screen like growing mold, the navigation
-                 * happens under the cover, and the black dissolves to
-                 * reveal the page. Lives in the layout because it must
-                 * survive the very navigation it covers. Transparent
-                 * and inert when idle. */}
-                <MoldTransition />
                 <a
                     href='#main'
                     className='sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:border focus:border-foreground focus:bg-background focus:px-stack focus:py-inline focus:text-foreground'

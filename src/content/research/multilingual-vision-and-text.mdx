@@ -1,157 +1,95 @@
-> **Abstract.** We evaluate two 4B-parameter vision-language models (VLMs)
-> on grade-school math in five languages, independently varying the language
-> of the question, its modality (text or rendered image), and the language the
-> model reasons in. Cross-lingual accuracy is compositional: a two-term linear
-> model in the model's monolingual accuracy on source-language images and its
-> monolingual accuracy on target-language text predicts held-out cross-lingual
-> accuracy with LOOCV $R^2 = 0.875$. Reading the question from the image
-> accounts for most of the error; the choice of reasoning language and prompt
-> strategy accounts for little.
+## Abstract
 
-<Figure narrow src="/projects/multilingual-vision-and-text/questions_all_languages.webp" alt="The same MGSM word problem rendered as an image in English, German, Spanish, Turkish, and Chinese" caption="Figure 1: The same MGSM question rendered as an image in five languages. The arithmetic is identical everywhere; the script is not. Latin for English, German, and Spanish, Latin with diacritics for Turkish, ideographic characters for Chinese." />
+We evaluate two 4B-parameter vision-language models (VLMs)
+on grade-school math in five languages, independently varying the language
+of the question, its modality (text or rendered image), and the language the
+model reasons in. Cross-lingual accuracy is compositional: a linear model
+with two predictors, monolingual image accuracy in the question's language and
+monolingual text accuracy in the reasoning language, predicts held-out
+cross-lingual image accuracy with leave-one-out $R^2 = 0.875$. On image input,
+the question's language moves accuracy more than the reasoning language or the
+prompt strategy.
 
-## 1. Introduction
+<Figure width={1136} height={1014} src="/projects/multilingual-vision-and-text/questions_all_languages.webp" alt="The same MGSM word problem rendered as an image in English, German, Spanish, Turkish, and Chinese" caption="Figure 1: The same MGSM question rendered as an image in five languages. The arithmetic is identical in all five, and the script varies: English, German, and Spanish use the Latin alphabet, Turkish adds diacritics to it, and Chinese uses ideographic characters." />
 
-Small VLMs run on-device, where cloud models are expensive or unavailable. A
-student who photographs a worksheet and asks for help poses a task with two
-steps: the model reads the question, which may be in any language and may
-arrive as pixels, and then reasons to an answer, possibly in another language.
-Multilingual benchmarks report one accuracy for the whole task, so when a
-model fails, the score cannot say whether it misread the question or
-reasoned badly.
+## Setup
 
-We measure the two steps separately. We take the 250 MGSM test questions in
-five languages, present each as plain text and as a rendered image, and ask
-the model to reason in each of the five languages in turn. Every combination
-of question language, modality, and reasoning language is its own condition,
-so a model's monolingual scores (reading and reasoning in the same language)
-can be compared against its cross-lingual scores (reading in one language,
-reasoning in another).
+Multilingual benchmarks report one accuracy per task, so when a model fails,
+the score cannot say whether it misread the question or reasoned badly. We
+measure the two steps separately. Gemma 4 E4B and Qwen3.5 4B, 4-bit quantized
+and decoded greedily, answer the 250 MGSM test questions in English, German,
+Spanish, Chinese, and Turkish. Each question appears as text and as a rendered
+image, and the model reasons in each of the five languages in turn. Three
+prompt strategies (implicit transfer, translate-then-solve, and translation
+forbidden) bring the grid to 300 conditions and 75,000 evaluations. MGSM
+has no Turkish split, so we translated the test set and release it with the
+code.
 
-<mark>Cross-lingual visual reasoning in small VLMs decomposes into reading the
-source language from pixels and reasoning in the target language as text, and
-the model's monolingual scores on each step predict its cross-lingual
-accuracy.</mark> Three further findings follow from the same grid: reading
-limits accuracy far more than reasoning does, English is a robust reasoning
-language for non-English inputs, and asking the model to translate first does
-not help.
+We write $A_t(d, c)$ and $A_v(d, c)$ for accuracy on text and image input when
+the question is in language $d$ (the data language) and the model reasons in
+language $c$ (the reasoning language). Cells
+with $d = c$ are monolingual; the 120 cells per modality with $d \neq c$ are
+cross-lingual.
 
-## 2. Setup
+## Results
 
-**Models.** Gemma 4 E4B and Qwen3.5 4B, 4-bit quantized, run locally with MLX
-on Apple Silicon. Inference only, greedy decoding.
+### Reading limits accuracy
 
-**Data.** The 250-question MGSM test set in English, German, Spanish, Chinese,
-and Turkish. MGSM has no Turkish split, so we translated the full test set; we
-release the translation with the evaluation code.
+<TableFigure caption="Table 1: Accuracy (%) by input modality, averaged over all language pairs. The last row is the cost of reading the question from an image.">
+  <table>
+    <thead>
+      <tr><th>Input</th><th align="right">Gemma 4 E4B</th><th align="right">Qwen3.5 4B</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Text</td><td align="right">86.1</td><td align="right">83.3</td></tr>
+      <tr><td>Image</td><td align="right">73.5</td><td align="right">78.3</td></tr>
+    </tbody>
+    <tfoot>
+      <tr><td>Image − text</td><td align="right">−12.6</td><td align="right">−5.0</td></tr>
+    </tfoot>
+  </table>
+</TableFigure>
 
-**Modalities.** Each question appears as a text string and as a PNG rendered
-at 300 DPI (Fig. 1).
+Image input costs 12.6 points on Gemma and 5.0 on Qwen (Table 1), and the data language
+drives most of that loss: Gemma averages 86.8% on English images and 53.2% on
+Chinese ones. For a fixed data language, changing the reasoning language moves
+accuracy by at most 14 points.
 
-**Prompt strategies.** Cross-lingual conditions use three prompts.
-**Original** asks the model to reason in the target language and leaves the
-transfer implicit. **Translate** asks it to translate the question first, then
-solve it. **No-Translate** asks it to solve the question directly and forbids
-translation.
+### Monolingual scores predict cross-lingual accuracy
 
-**Notation.** A cell is one model, one data language $d$ (the language of the
-question), one reasoning language $c$, one modality, and one prompt strategy.
-$A_t(d, c)$ is accuracy on text input and $A_v(d, c)$ is accuracy on image
-input. Cells with $d = c$ are monolingual; cells with $d \neq c$ are
-cross-lingual, and we call them off-diagonal. Five languages give 20
-off-diagonal pairs, so each modality has 120 off-diagonal cells across both
-models and all three strategies (20 pairs × 2 models × 3 strategies).
-
-The full grid is 5 data languages × 5 reasoning languages × 2 models × 3
-strategies × 2 modalities: 300 conditions and 75,000 question-level
-evaluations.
-
-## 3. Results
-
-### 3.1 Reading limits accuracy
-
-Average accuracy over all language pairs:
-
-| Modality | Gemma 4 E4B | Qwen3.5 4B |
-| --- | --- | --- |
-| Text | 86.1% | 83.3% |
-| Image | 73.5% | 78.3% |
-
-Image input costs 12.6 points on Gemma and 5.0 on Qwen, and the data language
-drives most of that loss. On Gemma, English images average 86.8% and Chinese
-images 53.2%, a 33.6-point gap. For a fixed data language, changing the
-reasoning language moves accuracy by at most 14 points. The bottleneck is
-getting the question out of the pixels.
-
-### 3.2 Monolingual scores predict cross-lingual accuracy
-
-For each off-diagonal cell we ask whether its accuracy can be predicted from
-the model's monolingual scores alone. We fit a linear model with two
-predictors, one for the source side and one for the target side, and score
-the fit by leave-one-out cross-validation (LOOCV). For text input, the
-predictors are the model's monolingual text accuracy in the data language and
-in the reasoning language:
+A linear model in two monolingual scores, image accuracy in the data language
+and text accuracy in the reasoning language, predicts held-out cross-lingual
+image accuracy with leave-one-out $R^2 = 0.875$:
 
 $$
-\hat{A}_t(d, c) = \beta_0 + \beta_1\, A_t(d, d) + \beta_2\, A_t(c, c),
-\qquad R^2 = 0.693.
+\hat{A}_v(d, c) = \beta_0 + \beta_1\, A_v(d, d) + \beta_2\, A_t(c, c).
 $$
 
-For image input, the source-side predictor becomes monolingual image accuracy
-and the target-side predictor stays text:
+<Figure narrow width={920} height={977} src="/projects/multilingual-vision-and-text/scatter_vision_prediction.png" alt="Scatter plot of observed against predicted cross-lingual image accuracy, with points near the diagonal and Gemma's Chinese-image cells forming a low cluster" caption="Figure 2: Observed against predicted cross-lingual image accuracy for all 120 off-diagonal cells (both models, all three prompt strategies). The predictors are the model's monolingual image accuracy in the data language and its monolingual text accuracy in the reasoning language." />
 
-$$
-\hat{A}_v(d, c) = \beta_0 + \beta_1\, A_v(d, d) + \beta_2\, A_t(c, c),
-\qquad R^2 = 0.875.
-$$
+The reasoning-side predictor is text accuracy, and swapping in image accuracy
+$A_v(c, c)$ lowers the fit: once the model has read the question off the
+image, reasoning is a text task. On text input, with text accuracy on both
+sides, the fit is $R^2 = 0.693$. Gemma's Chinese-image cells form a low outlying cluster
+(Figure 2); removing them leaves both predictors highly significant, with
+$R^2 = 0.79$.
 
-This model fits all 120 off-diagonal image cells (Fig. 2). Replacing the
-target-side predictor with monolingual image accuracy $A_v(c, c)$ lowers the
-fit. Once the model has read the question off the image, reasoning in the
-target language is a text task.
+### English is a robust reasoning language
 
-<Figure narrow src="/projects/multilingual-vision-and-text/scatter_vision_prediction.png" alt="Scatter plot of observed against predicted cross-lingual image accuracy, with points near the diagonal and the Chinese-image cells forming a low cluster" caption="Figure 2: Observed against predicted cross-lingual image accuracy for all 120 off-diagonal cells, both models, all three prompt strategies. The predictors are the model's monolingual image accuracy in the data language and its monolingual text accuracy in the reasoning language." />
+For non-English questions, reasoning in the data language beats English by at
+most 2.8 points where it wins at all, and English wins by up to 9.2 points
+(Gemma on Chinese images).
 
-### 3.3 English is a robust reasoning language
+### Explicit translation does not help
 
-For non-English inputs, English reasoning is often the best or tied-best
-choice, and the tradeoff is asymmetric. Where native-language reasoning
-wins, it wins by at most 2.8 points; where English wins, the margin reaches
-9.2 points (Gemma on Chinese images). A deployment restricted to one
-reasoning language should use a high-resource one.
+Translate-then-solve lowers Gemma's
+image accuracy from 73.5% to 71.3%. Across the grid, prompt strategy moves
+accuracy by 2 to 3 points, an order of magnitude less than the data language.
 
-### 3.4 Explicit translation does not help
+## Takeaway
 
-Translate-then-solve lowers image accuracy on Gemma from 73.5% to 71.3% and
-has inconsistent effects on text. Leaving the transfer implicit is the
-simplest effective choice. Across the grid, prompt strategy moves accuracy by
-2 to 3 points, an order of magnitude less than the data language does.
-Prompting cannot supply a capability the model lacks.
-
-## 4. Robustness
-
-Gemma's Chinese-image cells form a low outlying cluster (Fig. 2), and a
-regression across two clusters can report a high $R^2$ while explaining
-little within either. Two checks address this. Adding per-language and
-per-model group controls raises the target-reasoning coefficient $\beta_2$
-from 0.61 to 0.67. Removing every Gemma × Chinese cell leaves both predictors
-highly significant, with $R^2 = 0.79$. The compositional structure survives
-without its worst cluster.
-
-## 5. Limitations
-
-We study two models, both 4B-parameter, 4-bit quantized, and decoded greedily;
-larger or full-precision models may compose differently. The task is
-grade-school math, where reading and reasoning separate cleanly, over five
-languages and 250 questions per language.
-
-## 6. Conclusion
-
-In small VLMs, reading the source language from pixels and reasoning in the
-target language as text are separable capabilities, and training coverage in
-one does not substitute for the other. A model that solves Turkish math
-problems from worksheet photos needs Turkish visual-language data and strong
-text reasoning in some language. Prompt strategy closes neither gap.
-
-**Data and code.** The Turkish translation of the MGSM test set and all
-evaluation code are released with the paper.
+<mark>In small VLMs, reading a language from pixels and reasoning in a
+language as text are separable capabilities.</mark> To solve Turkish math
+problems from worksheet photos, a model needs Turkish visual-language data and strong text reasoning in some language, and prompt
+strategy closes neither gap. We study two 4B-parameter models on grade-school
+math; larger or full-precision models may compose differently.

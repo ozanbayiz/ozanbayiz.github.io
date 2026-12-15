@@ -36,8 +36,7 @@ export type ResearchEntry = {
     year: string
     /** 1–2 sentence card summary. */
     tldr: string
-    /** Card/cover image (public path). The report page shows no plate of
-     * its own: the MDX places its figures where the text needs them. */
+    /** Card/cover image (public path), for the homepage card. */
     cover?: string
     /* Document actions — the predictable suite every project may carry.
      * Rendered as an icon-chip toolbar in the page letterhead, always in
@@ -45,6 +44,8 @@ export type ResearchEntry = {
     code?: string
     pdf?: string
     demo?: string
+    /** BibTeX entry, shown with a copy button at the end of the report. */
+    bibtex?: string
 }
 
 export const research: { entries: ResearchEntry[] } = {
@@ -77,7 +78,15 @@ export const research: { entries: ResearchEntry[] } = {
              * cover fills the card plate without letterboxing; the
              * report's Figure 1 keeps the full five-language figure. */
             cover: '/projects/multilingual-vision-and-text/questions_all_languages_cover.webp',
-            code: 'https://github.com/keremtuzel49/multilingual_vision_and_text'
+            code: 'https://github.com/keremtuzel49/multilingual_vision_and_text',
+            bibtex: `@inproceedings{tuzel2026compositional,
+  title     = {A Compositional Analysis of Cross-Lingual Math Reasoning
+               in Efficient Vision-Language Models},
+  author    = {Tuzel, Kerem and Bayiz, Ozan},
+  booktitle = {ECCV 2026 Workshop on Fairness and Ethics in AI: Facing
+               the ChalLEnge through Model Debiasing (FAILED)},
+  year      = {2026}
+}`
             /* pdf: add '/projects/multilingual-vision-and-text/paper.pdf'
              * once the file lands in public/projects/… — it is referenced
              * by the writeup but was not in _new_proj. */
