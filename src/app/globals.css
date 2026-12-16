@@ -319,9 +319,9 @@ html {
 /* ── Paper — research report typography ──────────────────────────────
  * A document, not a poster: XITS serif for everything in the reading
  * path (body, byline, tables, captions), monochrome like a LaTeX
- * paper; Helvetica for the title and heads; mono marks the page's
- * machinery (the running head, the BibTeX). The one color at rest is
- * the fuchsia outline of the numbered section heads. */
+ * paper; Helvetica for the title and heads; mono marks code
+ * (the BibTeX). The one color at rest is
+ * the fuchsia outline of the section heads. */
 
 /* In a report, a marked link's resting underline is full ink — the
  * global 40% hairline reads as grey on paper. */
@@ -362,17 +362,27 @@ html {
  * head's own margin only holds it close to the text under it, since a
  * heading belongs to what follows it, not to what precedes it. */
 /* Two heads, two jobs. A section head opens a chapter of the report: a
- * numbered display line, number and name in one outlined fuchsia face,
- * like a feature article's section openers. A finding head is a claim,
- * the content a reader came for: solid, bold, sentence case. The
- * counter starts at the report and runs on into the Citation section
- * that follows it (a counter's scope includes the following siblings). */
+ * display line in an outlined fuchsia face, like a feature article's
+ * section openers. Its letters are tracked only as tight as they can go
+ * without touching, since an outline shows every place two letters meet.
+ * A finding head is a claim, the content
+ * a reader came for: solid, bold, sentence case. */
 .report-title {
     margin-bottom: var(--space-seam);
     font-size: clamp(2.25rem, 1.5rem + 3vw, 4.25rem);
     line-height: 1.02;
     letter-spacing: -0.03em;
     text-wrap: balance;
+}
+
+/* A report's title is a sentence long where the homepage's is a name,
+ * so it is set smaller. On a phone it scales with the screen, which
+ * keeps the same line breaks at every width. */
+.report-head .report-title {
+    margin-bottom: var(--space-inset);
+    font-size: clamp(1.375rem, 7vw, 2.75rem);
+    line-height: 1.08;
+    letter-spacing: -0.01em;
 }
 
 /* A homepage research entry's title: the report's finding-head face,
@@ -388,33 +398,21 @@ html {
     margin-top: 0;
 }
 
-.report {
-    counter-reset: section;
-}
-
-.report-section,
-.report-coda {
-    counter-increment: section;
-}
-
 .paper h2 {
-    font-size: clamp(2.5rem, 2rem + 2.5vw, 4rem);
-    line-height: 1;
-    letter-spacing: -0.02em;
+    font-size: 5rem;
+    line-height: 0.95;
+    letter-spacing: -0.01em;
     color: transparent;
-    -webkit-text-stroke: 1.5px hsl(var(--accent1));
-    margin: 0 0 0.35em;
-}
-
-.report-section h2::before,
-.report-coda h2::before {
-    content: counter(section, decimal-leading-zero) ' ';
+    -webkit-text-stroke: max(1px, 0.0134em) hsl(var(--accent1));
+    margin: 0 0 0.12em;
 }
 
 .paper h3 {
-    font-size: 1.3rem;
-    line-height: 1.3;
-    margin: 1.6em 0 0.4em;
+    font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    margin: 1.6em 0 0.5em;
+    text-wrap: balance;
 }
 
 .paper h2 + h3 {
@@ -495,7 +493,7 @@ html {
     border-collapse: collapse;
     border-top: 1.5px solid hsl(var(--foreground));
     border-bottom: 1.5px solid hsl(var(--foreground));
-    font-size: 0.95em;
+    font-size: 1em;
     line-height: 1.45;
     font-variant-numeric: lining-nums tabular-nums;
 }
@@ -531,28 +529,8 @@ html {
     font-weight: 700;
 }
 
-/* ── The report grid ─────────────────────────────────────────────────
- * Two equal fields a gulf apart, and one rule: every row either fills
- * both fields or runs across both. A field left blank beside its
- * neighbour reads as something missing, so the units decide the row
- * (rehype-report-layout.ts sorts them):
- *
- *   prose + visual       the prose (with its heading) in the left
- *                        field, the visual hanging from the same top
- *                        line in the right
- *   prose alone          the heading in the left field, the prose
- *                        whole in the right, from the heading's top
- *                        line (split into columns, a paragraph this
- *                        short breaks mid-sentence and the break is
- *                        all the eye sees)
- *   finding alone        one field; consecutive ones pair up
- *
- * Every visual is exactly one field wide, so figures and tables share
- * a single width and a single top edge. A field holds ~60 characters of
- * the 17px serif, inside the 45-90 a comfortable line allows. The
- * header and citation share the tracks, so the page has two left edges.
- * Below 1024px everything is one column, 34rem at most, each visual
- * after its text. */
+/* ── The homepage grid ───────────────────────────────────────────────
+ * Two equal fields a gulf apart; one 34rem column below 1024px. */
 .report-grid {
     display: block;
     max-width: 34rem;
@@ -567,9 +545,7 @@ html {
         align-items: start;
     }
 
-    .report-grid > *,
-    .report-section > *,
-    .finding-text {
+    .report-grid > * {
         grid-column: 1;
     }
 
@@ -580,30 +556,133 @@ html {
     .report-grid > .report-aside {
         grid-column: 2;
     }
+}
 
-    .section-visual,
-    .finding-visual,
-    .report-section > .section-solo {
-        grid-column: 2;
-        grid-row: 1;
+/* ── The report grid ─────────────────────────────────────────────────
+ * A narrow title column, then two equal text columns, a seam apart:
+ *
+ *   title, byline, venue          across the full width
+ *   section heads                 start in the title column, run across
+ *   finding heads                 stay in the title column
+ *   text with a figure or table   text in one column, visual in the other
+ *   several paragraphs            flow down both, breaking only between
+ *                                 paragraphs
+ *   findings without a visual     side by side, one to a column, each
+ *                                 under its own head
+ *
+ * All running text, the abstract and tables included, is one size; only
+ * captions and BibTeX are smaller. Below 1024px the title column becomes
+ * a spine beside one text column. */
+@media (min-width: 1024px) {
+    .report-head .report-title {
+        font-size: 3rem;
     }
 
     .report-section,
     .findings,
     .finding {
         display: grid;
-        grid-template-columns: subgrid;
-        grid-column: 1 / -1;
+        grid-template-columns:
+            calc((100% - 3 * var(--space-seam)) / 4)
+            repeat(2, minmax(0, 1fr));
+        column-gap: var(--space-seam);
         align-items: start;
     }
 
-    .findings > .finding-solo {
-        display: block;
-        grid-column: auto / span 1;
+    .report-section > h2,
+    .findings,
+    .findings > .finding {
+        grid-column: 1 / -1;
     }
 
-    .findings {
-        row-gap: var(--space-seam);
+    .section-body,
+    .finding-text {
+        grid-column: 2;
+    }
+
+    .section-visual,
+    .finding-visual {
+        grid-column: 3;
+    }
+
+    .section-body:last-child,
+    .finding-text:last-child,
+    .finding-pairs,
+    .report .bibtex-block {
+        grid-column: 2 / -1;
+    }
+
+    .section-body:last-child:has(> p + p),
+    .finding-text:last-child:has(> p + p) {
+        columns: 2;
+        column-gap: var(--space-seam);
+    }
+
+    .report :is(.section-body, .finding-text) > p {
+        margin: 0 0 0.9em;
+        break-inside: avoid;
+    }
+
+    .report :is(.section-body, .finding-text) > p:last-child {
+        margin-bottom: 0;
+    }
+
+    .finding {
+        align-items: first baseline;
+    }
+
+    .finding-body {
+        display: contents;
+    }
+
+    .report .finding > h3 {
+        margin: 0;
+        font-size: 1.375rem;
+        text-wrap: wrap;
+    }
+
+    .finding-pairs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-seam);
+        align-items: start;
+    }
+
+    /* Head and text share rows across the pair, so both texts start
+     * level when one head runs to two lines. */
+    .finding-pairs > .finding {
+        grid-row: span 2;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: subgrid;
+        row-gap: 0;
+        align-items: start;
+    }
+
+    .finding-pairs .finding-text {
+        grid-column: 1;
+    }
+
+    .report .finding-pairs h3 {
+        margin-bottom: 0.4em;
+    }
+
+    .report :is(th, td) {
+        padding-inline: 0.5em;
+    }
+
+    /* Level with the first line's capitals, not its line box. */
+    .report :is(.section-visual, .finding-visual) {
+        align-self: start;
+        margin-top: 0.45em;
+    }
+}
+
+/* Below 1024px the page is one 34rem column, centered: a phone held
+ * sideways is wider than the column, and a column pinned left leaves
+ * an empty strip beside it. */
+@media (max-width: 1023.98px) {
+    .page-column {
+        max-width: calc(34rem + 2 * var(--space-inset));
     }
 }
 
@@ -630,24 +709,25 @@ html {
 
 /* Spacing makes the hierarchy: lines within a finding sit close,
  * findings farther apart, sections farthest. */
+.report {
+    --section-gap: calc(2 * var(--space-inset));
+    margin-top: var(--section-gap);
+}
+
 .report-section {
-    margin-top: var(--space-gulf);
+    margin-top: var(--section-gap);
 }
 
 .report > .report-section:first-child {
     margin-top: 0;
 }
 
-.findings > .finding + .finding {
+.findings > * + *,
+.section-body + .findings {
     margin-top: var(--space-seam);
 }
 
-@media (min-width: 1024px) {
-    .findings > .finding + .finding {
-        margin-top: 0;
-    }
-}
-
+.finding > h3,
 .section-body > :first-child,
 .section-visual > :first-child,
 .finding-text > :first-child,
@@ -657,19 +737,17 @@ html {
 
 .section-visual,
 .finding-visual {
-    margin-top: 0.9em;
+    margin-top: var(--space-seam);
 }
 
-@media (min-width: 1024px) {
-    .section-visual,
-    .finding-visual {
-        margin-top: 0;
+@media (max-width: 1023.98px) {
+    .finding-pairs > .finding + .finding {
+        margin-top: var(--space-seam);
     }
 }
 
-/* A visual fills its field: the figure is a plain block at full
- * width, so its caption runs the plate's width, and a table stretches
- * its rules edge to edge. */
+/* A visual fills the width it is given: the figure is a plain block,
+ * and a table stretches its rules edge to edge. */
 .report figure {
     display: block;
     width: 100%;
@@ -689,12 +767,103 @@ html {
     margin: 0;
 }
 
+/* Below 1024px the title column narrows to a spine: the section head
+ * turns on its side, runs up the left edge, and stays on screen until
+ * its section ends. Everything else takes the one column beside it. */
+@media (max-width: 1023.98px) {
+    .report-section {
+        --spine: 2.875rem;
+        display: grid;
+        grid-template-columns: var(--spine) minmax(0, 1fr);
+        column-gap: var(--space-stack);
+        align-items: start;
+    }
+
+    .report-section > * {
+        grid-column: 2;
+        min-width: 0;
+    }
+
+    /* Three rows: the most a section holds is prose, a visual, and
+     * findings. The negative margin lets the name stay pinned through
+     * the gap after its section, until the next name comes up under it
+     * and pushes it off the top of the screen. */
+    .report .report-section > h2 {
+        grid-column: 1;
+        grid-row: 1 / span 3;
+        position: sticky;
+        top: var(--space-inset);
+        margin: 0 0 calc(var(--space-stack) - var(--section-gap));
+        font-size: 3.5rem;
+        line-height: var(--spine);
+        white-space: nowrap;
+        writing-mode: vertical-rl;
+        transform: rotate(180deg);
+    }
+
+    .report thead th {
+        white-space: normal;
+        vertical-align: bottom;
+    }
+
+    .report :is(th, td) {
+        padding-inline: 0.3em;
+    }
+
+    .report :is(th, td):first-child {
+        padding-left: 0;
+    }
+
+    .report :is(th, td):last-child {
+        padding-right: 0;
+    }
+}
+
+/* On a phone, figures run off the right edge of the screen, which wins
+ * back the width the spine takes. */
+@media (max-width: 639.98px) {
+    .paper h3 {
+        font-size: 1.375rem;
+    }
+
+    .report figure:has(img) {
+        width: auto;
+        max-width: none;
+        margin-right: calc(-1 * var(--space-inset));
+    }
+
+    .report figure:has(img) figcaption {
+        padding-right: var(--space-inset);
+    }
+}
+
+/* A phone held sideways: the screen is short, so the display type
+ * drops to its smallest size and a figure never stands taller than
+ * the screen. The figure keeps its proportions, shrinking whole. */
+@media (orientation: landscape) and (max-height: 500px) {
+    .report-title,
+    .report-head .report-title {
+        font-size: 2rem;
+    }
+
+    .report .report-section > h2 {
+        font-size: 2.75rem;
+    }
+
+    .report figure img,
+    .report .figure-narrow img {
+        width: auto;
+        max-width: 100%;
+        max-height: 85svh;
+    }
+}
+
 .report table {
     width: 100%;
     margin: 0;
 }
 
-/* Spread across a whole field, equal columns would scatter four
+/* Spread across the whole measure, equal columns would scatter four
  * numbers over the width. The label column takes the slack instead,
  * so the numbers sit together at the right, each under its head. */
 .report :is(th, td):first-child {
@@ -710,14 +879,14 @@ html {
     margin-top: 1.6em;
 }
 
-/* Display math sits on the field's left edge; KaTeX centers it by
+/* Display math starts where the prose does; KaTeX centers it by
  * default. */
 .report .katex-display > .katex {
     text-align: left;
 }
 
-/* The BibTeX entry: set as code, in the mono that marks the page's
- * machinery, and scrolled sideways rather than rewrapped — a citation
+/* The BibTeX entry: set as code, in mono,
+ * and scrolled sideways rather than rewrapped — a citation
  * is copied, not read. */
 .paper pre.bibtex {
     font-family: var(--font-plex-mono), monospace;

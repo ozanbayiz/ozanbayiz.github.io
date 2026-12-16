@@ -109,6 +109,20 @@ function DocumentActions({ entry }: { entry: ResearchEntry }) {
     )
 }
 
+/* Keeps a hyphenated word on one line: at display size, "Cross-" at
+ * the end of a line reads as a mistake. */
+function UnbrokenHyphens({ text }: { text: string }) {
+    return text.split(/(\S+-\S+)/).map((part, i) =>
+        i % 2 ? (
+            <span key={i} className='whitespace-nowrap'>
+                {part}
+            </span>
+        ) : (
+            part
+        )
+    )
+}
+
 export function generateStaticParams() {
     return research.entries.map(entry => ({ slug: entry.slug }))
 }
@@ -153,31 +167,37 @@ export default async function ResearchReportPage({
 
     const Report = await compileReport(slug)
 
-    /* The 64rem homepage column on the report grid (.report-grid in
-     * globals.css): a reading field for every word and an evidence
-     * field for every table and figure, the same two fields from the
-     * title down. */
+    /* The 64rem homepage column on a four-column grid (see "The
+     * report grid" in globals.css): titles start in the first column,
+     * all content in the second. */
     return (
-        <main className='container mx-auto max-w-[64rem] px-inset py-seam'>
-            {/* Running head — a quiet mono home link, held off the
+        <main className='page-column container mx-auto max-w-[64rem] px-inset py-seam'>
+            {/* Running head: a back arrow home, with the
+             * document's own links at the far end, held off the
              * letterhead by the same seam that holds it off the top edge. */}
-            <nav className='font-mono text-sm'>
+            <nav className='flex items-center justify-between'>
                 <Link
                     href='/'
-                    className='-my-stack inline-block py-stack text-foreground transition-colors hover:text-accent1'
+                    aria-label='Back to homepage'
+                    title='Homepage'
+                    className='-m-stack p-stack text-foreground transition-colors hover:text-accent1'
                 >
-                    ← ozanbayiz
+                    <svg {...strokeProps} aria-hidden>
+                        <path d='M22 12H3M11 4l-8 8 8 8' />
+                    </svg>
                 </Link>
+                <DocumentActions entry={entry} />
             </nav>
 
-            {/* The letterhead: Helvetica title across both fields, XITS
-             * byline and venue in the left field, all pure foreground
-             * (grey is banned; contrast comes from size and italics). The
-             * document's links take the right field, on the edge the
-             * figures below hang from. */}
-            <header className='report-grid paper-head mt-seam'>
-                <h1 className='report-title report-span'>{entry.title}</h1>
-                <div className='flex flex-col gap-stack font-serif text-paper'>
+            {/* The letterhead: Helvetica title, then the XITS byline and
+             * venue close under it, all across the full width and in pure
+             * foreground (grey is banned; contrast comes from size and
+             * italics). */}
+            <header className='report-head paper-head mt-seam'>
+                <h1 className='report-title'>
+                    <UnbrokenHyphens text={entry.title} />
+                </h1>
+                <div className='flex flex-col gap-inline font-serif text-paper'>
                     {entry.authors && (
                         <p>
                             <Byline
@@ -194,34 +214,30 @@ export default async function ResearchReportPage({
                     )}
                     {entry.venue && <p className='italic'>{entry.venue}</p>}
                 </div>
-                <div className='report-aside mt-stack lg:mt-0'>
-                    <DocumentActions entry={entry} />
-                </div>
             </header>
 
-            <article className='paper report report-grid mt-gulf'>
+            <article className='paper report'>
                 <Report components={mdxComponents} />
+                {/* Citation: every project page ends with its BibTeX. The copy button sits at the block's top-right
+                 * corner, on the thing it copies. */}
+                {entry.bibtex && (
+                    <section
+                        className='report-section'
+                        aria-labelledby='citation'
+                    >
+                        <h2 id='citation'>Citation</h2>
+                        <div className='bibtex-block'>
+                            <pre className='bibtex'>
+                                <code>{entry.bibtex}</code>
+                            </pre>
+                            <CopyButton
+                                text={entry.bibtex}
+                                label='Copy BibTeX'
+                            />
+                        </div>
+                    </section>
+                )}
             </article>
-
-            {/* Citation: every project page ends with its BibTeX, set in
-             * the reading field like one more section. */}
-            {entry.bibtex && (
-                <section
-                    className='paper report-coda report-grid mt-gulf'
-                    aria-labelledby='citation'
-                >
-                    <h2 id='citation'>Citation</h2>
-                    {/* code keeps its own line breaks, so it may run
-                     * across both fields; the copy button sits at the
-                     * block's top-right corner, on the thing it copies */}
-                    <div className='bibtex-block report-span'>
-                        <pre className='bibtex'>
-                            <code>{entry.bibtex}</code>
-                        </pre>
-                        <CopyButton text={entry.bibtex} label='Copy BibTeX' />
-                    </div>
-                </section>
-            )}
 
             <footer className='mt-gulf text-center'>
                 <Link

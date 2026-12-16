@@ -19,7 +19,9 @@ the score cannot say whether it misread the question or reasoned badly. We
 measure the two steps separately. Gemma 4 E4B and Qwen3.5 4B, 4-bit quantized
 and decoded greedily, answer the 250 MGSM test questions in English, German,
 Spanish, Chinese, and Turkish. Each question appears as text and as a rendered
-image, and the model reasons in each of the five languages in turn. Three
+image, and the model reasons in each of the five languages in turn.
+
+Three
 prompt strategies (implicit transfer, translate-then-solve, and translation
 forbidden) bring the grid to 300 conditions and 75,000 evaluations. MGSM
 has no Turkish split, so we translated the test set and release it with the
@@ -91,5 +93,7 @@ accuracy by 2 to 3 points, an order of magnitude less than the data language.
 <mark>In small VLMs, reading a language from pixels and reasoning in a
 language as text are separable capabilities.</mark> To solve Turkish math
 problems from worksheet photos, a model needs Turkish visual-language data and strong text reasoning in some language, and prompt
-strategy closes neither gap. We study two 4B-parameter models on grade-school
+strategy closes neither gap.
+
+We study two 4B-parameter models on grade-school
 math; larger or full-precision models may compose differently.

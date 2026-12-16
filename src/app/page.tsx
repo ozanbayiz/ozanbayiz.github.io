@@ -30,7 +30,7 @@ export default function Home() {
     return (
         <main
             id='main'
-            className='container mx-auto max-w-[64rem] px-inset py-seam'
+            className='page-column container mx-auto max-w-[64rem] px-inset py-seam'
         >
             <script
                 type='application/ld+json'

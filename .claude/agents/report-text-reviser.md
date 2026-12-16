@@ -43,21 +43,20 @@ that adds length needs a reason you can state.
 The page design is settled and is outside your job, but the text has to fit
 it:
 
-- Each `##` heading renders as a large numbered display line ("03 Results").
-  The number comes from CSS, so headings carry no numbers of their own, and
-  they stay one or two words so they fit a phone on one line.
-- On wide screens the page is two equal columns. A section or finding with a
-  table or figure has its prose on the left and the visual beside it on the
-  right; in text-only sections (Setup, Takeaway) the heading takes the left
-  column and the prose the right; consecutive text-only findings sit side by side. Prose therefore
-  cannot point at visuals by position ("the table below"); refer to figures
-  by number or let the sentence stand on its own. Keep text-only sections to
-  a paragraph or two, and keep paired findings similar in length, since
-  large differences leave visible gaps.
+- Each `##` heading renders as a large outlined display line ("Results"), and
+  on a phone runs up the left edge on its side. Headings carry no numbers and
+  stay one or two short words.
+- On wide screens a narrow title column sits left of two text columns. Text
+  with a table or figure has it alongside, so keep the two similar in height.
+  Text-only sections flow down both columns and break only between
+  paragraphs, so give them two or three paragraphs of similar length.
+  Consecutive text-only findings sit side by side. Refer to visuals by
+  number, not by position ("the table below").
 - A finding heading is the finding itself, stated as a claim in sentence case
   ("Reading limits accuracy"). A reader who reads only the four headings
   should come away with the four results.
-- The Takeaway has one sentence wrapped in `<mark>`. It is the single line the
+- The Takeaway has one sentence wrapped in `<mark>`, which
+  underlines it within its paragraph. It is the single line the
   page most wants remembered; keep exactly one.
 - Figure captions on this page are numbered ("Figure 1: ...").
 - Math is KaTeX. The notation $A_t(d, c)$ and $A_v(d, c)$ is defined once in

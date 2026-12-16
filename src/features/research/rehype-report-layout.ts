@@ -7,18 +7,16 @@ import type { Element, ElementContent, Root, RootContent } from 'hast'
  *   section.report-section[data-section=<h2 id>]
  *     h2
  *     div.section-body      prose before the first h3
- *     div.section-visual    its tables and <Figure>s, set beside it
+ *     div.section-visual    its tables and <Figure>s, set after it
  *     div.findings          one div.finding per h3:
- *       div.finding-text    the h3 and its prose and display math
- *       div.finding-visual  its tables and <Figure>s, set beside it
+ *       h3                  the claim, set beside what supports it
+ *       div.finding-body
+ *         div.finding-text    its prose and display math
+ *         div.finding-visual  its tables and <Figure>s, set after it
  *
- * Every unit fills the page's two fields one of three ways (globals.css,
- * the report grid). Prose with a visual pairs with it; the h2 then moves
- * into the prose so the visual hangs from the heading, as a finding's
- * hangs from its h3. Prose without a visual is marked .section-solo:
- * the heading keeps the left field and the prose takes the right. A
- * finding without a visual
- * is marked .finding-solo and takes one field, so two in a row pair up. */
+ * Two or more findings in a row without a visual are wrapped in a
+ * div.finding-pairs, so the page can set them side by side. The grid
+ * that places all of these is in globals.css ("The report grid"). */
 
 const isElement = (node: RootContent, tag: string): node is Element =>
     node.type === 'element' && node.tagName === tag
@@ -28,20 +26,34 @@ const isVisual = (node: RootContent) =>
     (node.type === 'mdxJsxFlowElement' &&
         (node.name === 'Figure' || node.name === 'TableFigure'))
 
-const hasClass = (node: Element, name: string) =>
-    (node.properties.className as string[] | undefined)?.includes(name) ?? false
-
-const addClass = (node: Element, name: string) => {
-    const classes = node.properties.className as string[]
-    classes.push(name)
-}
-
 const div = (className: string, children: ElementContent[] = []): Element => ({
     type: 'element',
     tagName: 'div',
     properties: { className: [className] },
     children
 })
+
+const hasVisual = (finding: Element) =>
+    (finding.children[1] as Element).children.length > 1
+
+const pairTextFindings = (findings: Element[]) => {
+    const rows: Element[] = []
+    let run: Element[] = []
+    const flush = () => {
+        rows.push(...(run.length > 1 ? [div('finding-pairs', run)] : run))
+        run = []
+    }
+    for (const finding of findings) {
+        if (hasVisual(finding)) {
+            flush()
+            rows.push(finding)
+        } else {
+            run.push(finding)
+        }
+    }
+    flush()
+    return rows
+}
 
 export default function rehypeReportLayout() {
     return (tree: Root) => {
@@ -50,6 +62,8 @@ export default function rehypeReportLayout() {
         let body: Element | null = null
         let bodyVisual: Element | null = null
         let findings: Element | null = null
+        const allFindings: Element[] = []
+        let findingBody: Element | null = null
         let text: Element | null = null
         let visual: Element | null = null
 
@@ -67,27 +81,29 @@ export default function rehypeReportLayout() {
                     children: [node]
                 }
                 out.push(section)
-                body = bodyVisual = findings = text = visual = null
+                body = bodyVisual = findings = null
+                findingBody = text = visual = null
                 continue
             }
 
             if (isElement(node, 'h3') && section) {
                 if (!findings) {
                     findings = div('findings')
+                    allFindings.push(findings)
                     section.children.push(findings)
                 }
-                text = div('finding-text', [node])
+                text = div('finding-text')
+                findingBody = div('finding-body', [text])
                 visual = null
-                findings.children.push(div('finding', [text]))
+                findings.children.push(div('finding', [node, findingBody]))
                 continue
             }
 
-            if (text && findings) {
+            if (text && findingBody) {
                 if (isVisual(node)) {
                     if (!visual) {
                         visual = div('finding-visual')
-                        const finding = findings.children.at(-1) as Element
-                        finding.children.push(visual)
+                        findingBody.children.push(visual)
                     }
                     visual.children.push(node as ElementContent)
                 } else {
@@ -117,23 +133,8 @@ export default function rehypeReportLayout() {
             out.push(node)
         }
 
-        for (const node of out) {
-            if (!isElement(node, 'section')) continue
-            const parts = node.children.filter(
-                (child): child is Element => child.type === 'element'
-            )
-            const prose = parts.find(part => hasClass(part, 'section-body'))
-            const visual = parts.find(part => hasClass(part, 'section-visual'))
-            if (prose && visual) {
-                const heading = node.children.shift() as Element
-                prose.children.unshift(heading)
-            } else if (prose) addClass(prose, 'section-solo')
-            for (const finding of parts
-                .filter(part => hasClass(part, 'findings'))
-                .flatMap(findings => findings.children as Element[]))
-                if (finding.children.length === 1)
-                    addClass(finding, 'finding-solo')
-        }
+        for (const group of allFindings)
+            group.children = pairTextFindings(group.children as Element[])
 
         tree.children = out
     }
