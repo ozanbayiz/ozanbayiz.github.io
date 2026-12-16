@@ -710,7 +710,7 @@ html {
 /* Spacing makes the hierarchy: lines within a finding sit close,
  * findings farther apart, sections farthest. */
 .report {
-    --section-gap: calc(2 * var(--space-inset));
+    --section-gap: calc(var(--space-inset) + var(--space-stack));
     margin-top: var(--section-gap);
 }
 
@@ -784,16 +784,20 @@ html {
         min-width: 0;
     }
 
+    .report :is(.section-body, .finding-text) > :last-child {
+        margin-bottom: 0;
+    }
+
     /* Three rows: the most a section holds is prose, a visual, and
-     * findings. The negative margin lets the name stay pinned through
-     * the gap after its section, until the next name comes up under it
-     * and pushes it off the top of the screen. */
+     * findings. The bottom margin is the space under the last line's
+     * baseline, so a name stops level with that line and leaves the
+     * screen with it. */
     .report .report-section > h2 {
         grid-column: 1;
         grid-row: 1 / span 3;
         position: sticky;
         top: var(--space-inset);
-        margin: 0 0 calc(var(--space-stack) - var(--section-gap));
+        margin: 0 0 0.625rem;
         font-size: 3.5rem;
         line-height: var(--spine);
         white-space: nowrap;
