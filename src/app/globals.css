@@ -555,6 +555,7 @@ html {
 
     .report-grid > .report-aside {
         grid-column: 2;
+        grid-row: 1;
     }
 }
 
