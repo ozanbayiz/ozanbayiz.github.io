@@ -73,17 +73,12 @@ export const about: {
             >
                 Narges Norouzi
             </a>
-            . I work on video understanding in service of AI for education, and
-            am also the Head GSI for{' '}
+            . I am also the Head GSI for{' '}
             <a href='https://eecs189.org/' className='flex-link link-marked'>
                 EECS 189/289A
             </a>
             . Previously, I was a student researcher on Google&apos;s XR
             Perception team.
-        </>,
-        <>
-            My research interests include representation learning, multimodal
-            fusion, and data-efficient learning.
         </>,
         <>
             I remain eternally grateful for{' '}
