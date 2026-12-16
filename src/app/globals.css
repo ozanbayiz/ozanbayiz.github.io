@@ -7,20 +7,18 @@ body {
 }
 
 /* ── SPACING SCALE ────────────────────────────────────────────────────
- * Every layout gap on this site comes from one of four sizes, exposed
+ * Every layout gap on this site comes from one of six sizes, exposed
  * as Tailwind spacing (p-inset, py-seam, gap-stack, …). Each has
  * exactly one job. A raw number in a spacing class is a bug.
  *
  *   inline    gaps inside a cluster — icon rows
  *   stack     between stacked siblings; padding inside small cards
- *   inset     the frame inside EVERY black area — same on all sides,
- *             same at all widths, so the rectangles always match
+ *   inset     the page's side margin, and the frame inside any boxed
+ *             area — same on all sides, same at all widths
  *   seam      the white band wherever one major block meets another
- *   gulf      the channel beside neighboring CLOUDS — wide enough
- *             that two breathing flanks never bridge it
- *   chasm     the vertical channel between STACKED clouds: a crest's
- *             lobes billow ~50px upward and a keel drifts ~25px down,
- *             so only this keeps stacked cards from ever touching
+ *   gulf      between the two fields of the page grid, and between
+ *             sections
+ *   chasm     the widest pause, held in reserve
  *
  * All sizes sit on the Fibonacci list 8·16·24·40·64·104 (8+16=24,
  * 16+24=40, 24+40=64, 40+64=104) — neighboring sizes relate near the
@@ -93,11 +91,11 @@ body {
      *                        feedback site-wide (hover underlines,
      *                        card hover, icon hover)
      *   chartreuse #CCFF00 — reserved for favorites' return;
-     *                        also the highlighter: ::selection + <mark>
+     *                        also the highlighter: ::selection
      * Cyan was retired 2026-08-12 (the --accent3 tokens remain defined
      * for palette completeness but nothing references them).
-     * Document (paper) pages stay monochrome. Colored links hover in
-     * their own color; neutral links hover fuchsia. */
+     * Document (paper) pages are monochrome at rest. Colored links
+     * hover in their own color; neutral links hover fuchsia. */
 
     /* Ensure anchored headings scroll below the sticky project header */
     :is(h1, h2, h3, h4, h5, h6)[id] {
@@ -130,8 +128,11 @@ html {
 }
 
 /* ── Link interactivity ───────────────────────────────────────────
- * Color stays static (fg) so contrast remains AA-safe across every
- * (bg, fg) pair. Motion lives in underline thickness + weight swap. */
+ * At rest a link is ink. On hover or focus it turns the full fuchsia
+ * #FF00CC, text and underline together: the author's chosen color,
+ * at 3.4:1 on white, acceptable for a transient state on a link that
+ * is legible in black at rest. The weight never changes, so a hovered
+ * link never reflows its line. */
 
 .flex-link,
 .flex-link-group {
@@ -141,9 +142,9 @@ html {
     text-decoration-thickness: 1px;
     text-underline-offset: 4px;
     transition:
+        color 0.2s ease,
         text-decoration-color 0.2s ease,
-        text-decoration-thickness 0.2s ease,
-        font-weight 0.2s ease;
+        text-decoration-thickness 0.2s ease;
 }
 
 /* Fuchsia = neutral interaction feedback (text-safe variant, so it
@@ -152,9 +153,9 @@ html {
 .flex-link:focus-visible,
 .group:hover .flex-link-group,
 .group:focus-visible .flex-link-group {
-    text-decoration-color: hsl(var(--accent1-text));
+    color: hsl(var(--accent1));
+    text-decoration-color: hsl(var(--accent1));
     text-decoration-thickness: 2px;
-    font-weight: 700;
 }
 
 /* Backward-compat aliases — old gradient-* selectors route to flex-* */
@@ -166,7 +167,7 @@ html {
 }
 
 /* ── Link personalities ──────────────────────────────────────────────
- * Base .flex-link is quiet: invisible at rest, underline + bold on hover.
+ * Base .flex-link is quiet: invisible at rest, fuchsia on hover.
  * Compose modifiers to imbue a link with personality at will:
  *
  *   color   .link-accent     — fuchsia    #FF00CC
@@ -274,67 +275,6 @@ html {
     color: hsl(var(--foreground));
 }
 
-/* ── Cloud zones ─────────────────────────────────────────────────────
- * Elements marked data-cloud ride a breathing black blob painted by
- * the CloudBackground canvas behind the page (see
- * src/shared/ui/cloud-background.tsx). .cloud-zone styles content for
- * that surface: the same var swap as .section-fill (white text,
- * full-bodied accents on black) plus a painted black rectangle.
- *
- * The painted rectangle STAYS while the canvas runs — deliberately.
- * The blob always reaches beyond it, so at rest the eye only ever sees
- * the blob's curved, breathing edge; but the rectangle scrolls in
- * perfect sync with its text (the canvas, repainting from a rAF, can
- * trail the compositor by a frame mid-scroll), so white text is never
- * caught on the white page. It is also the whole no-JS/reduced-motion
- * fallback. No border, no radius: the blob does the shaping. */
-.cloud-zone {
-    --background: 0 0% 0%;
-    --foreground: 0 0% 100%;
-    --accent1-text: 312 100% 50%; /* fuchsia    #FF00CC */
-    --accent2-text: 72 100% 50%; /* chartreuse #CCFF00 */
-    --accent3-text: 192 100% 50%; /* cyan       #00CCFF */
-    background-color: hsl(var(--background));
-    color: hsl(var(--foreground));
-}
-
-/* Interaction: a cloud marked data-cloud-hover ignites WHOLE-cloud
- * fuchsia. The canvas owns the hover decision — the breathing blob
- * silhouette is the hit area — and mirrors it per frame as
- * data-cloud-hot (physarum-background.tsx), so blob and painted
- * anchor flip in the SAME frame; :hover/:focus-visible stay as the
- * no-canvas fallback (reduced motion, no JS). With the canvas running
- * they can only agree with the attribute, never precede it: the blob
- * always reaches beyond the rectangle. Instant, no transition.
- * Fuchsia = interaction feedback, site-wide. */
-.cloud-zone[data-cloud-hover]:is(:hover, :focus-visible),
-.cloud-zone[data-cloud-hover][data-cloud-hot] {
-    --background: 312 100% 50%;
-}
-
-/* While the organism runs (data-organism on <html>, set by
- * physarum-background.tsx), a .cloud-lift card sheds its top frame:
- * the blob's crest already billows plenty of black above the figure,
- * and the full frame made the plate sit low in its cloud. Keyed to
- * the attribute because the crest is the whole justification — the
- * painted-rectangle fallback (no JS, reduced motion) has no crest
- * and keeps its symmetric frame. */
-[data-organism] .cloud-lift {
-    padding-top: 0;
-}
-
-/* ASCII art — IBM Plex Mono Bold (boldest weight), fg color.
- * Plex Mono caps at 700, so extra density comes from stroking the
- * glyph outlines and tightening the character grid. */
-.ascii-gradient {
-    font-family: var(--font-plex-mono), monospace;
-    font-weight: 700;
-    -webkit-text-stroke: 0.05em currentColor;
-    letter-spacing: -0.08em;
-    line-height: 0.95;
-    color: hsl(var(--foreground));
-}
-
 /* Glow utilities — driven by accent1 (fuchsia). Disabled in ink mode. */
 @layer utilities {
     .glow-accent {
@@ -377,11 +317,21 @@ html {
 }
 
 /* ── Paper — research report typography ──────────────────────────────
- * A document, not a poster: XITS serif body AND serif headings, all
- * monochrome, like a LaTeX paper. The page title (outside .paper) is
- * the single blackletter moment, in plain foreground. Identity lives
- * at the edges: script letterhead, mono metadata/captions, signature.
- * The only color in the reading path is the chartreuse <mark>. */
+ * A document, not a poster: XITS serif for everything in the reading
+ * path (body, byline, tables, captions), monochrome like a LaTeX
+ * paper; Helvetica for the title and heads; mono marks code
+ * (the BibTeX). The one color at rest is
+ * the fuchsia outline of the section heads. */
+
+/* In a report, a marked link's resting underline is full ink — the
+ * global 40% hairline reads as grey on paper. */
+:is(.paper-head, .paper) .link-marked {
+    text-decoration-color: hsl(var(--foreground));
+}
+
+:is(.paper-head, .paper) .link-marked:is(:hover, :focus-visible) {
+    text-decoration-color: hsl(var(--accent1));
+}
 
 .paper {
     font-family: var(--font-xits), serif;
@@ -393,38 +343,88 @@ html {
     margin: 0.9em 0;
 }
 
+/* Title and heads are set in Helvetica, plain and upright beside the
+ * serif text — the face of the grid tradition the report layout comes
+ * from. The system face: Apple devices carry Helvetica, others fall
+ * back to Arial. */
+.report-title,
+.entry-title,
 .paper h2,
 .paper h3 {
-    font-family: var(--font-xits), serif;
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
     color: hsl(var(--foreground));
     font-weight: 700;
+    letter-spacing: -0.01em;
 }
 
-/* Heading margins own ALL section spacing (SectionDivider renders
- * nothing). A heading belongs to the text under it, not the text above
- * it, so the space above is ~3× the space below (the bottom margin is
- * swallowed by the paragraph's own 0.9em — proximity does the grouping,
- * never a rule). An h3 straight under an h2 is the same section's
- * first label and sits tight. */
+/* The space above a section comes from .report-section (see the
+ * report spread below), and a finding's from the .findings gap; a
+ * head's own margin only holds it close to the text under it, since a
+ * heading belongs to what follows it, not to what precedes it. */
+/* Two heads, two jobs. A section head opens a chapter of the report: a
+ * display line in an outlined fuchsia face, like a feature article's
+ * section openers. Its letters are tracked only as tight as they can go
+ * without touching, since an outline shows every place two letters meet.
+ * A finding head is a claim, the content
+ * a reader came for: solid, bold, sentence case. */
+.report-title {
+    margin-bottom: var(--space-seam);
+    font-size: clamp(2.25rem, 1.5rem + 3vw, 4.25rem);
+    line-height: 1.02;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+}
+
+/* A report's title is a sentence long where the homepage's is a name,
+ * so it is set smaller. On a phone it scales with the screen, which
+ * keeps the same line breaks at every width. */
+.report-head .report-title {
+    margin-bottom: var(--space-inset);
+    font-size: clamp(1.375rem, 7vw, 2.75rem);
+    line-height: 1.08;
+    letter-spacing: -0.01em;
+}
+
+/* A homepage research entry's title: the report's finding-head face,
+ * since on the homepage each project is a claim the reader can open. */
+.entry-title {
+    font-size: 1.3rem;
+    line-height: 1.3;
+}
+
+/* The homepage bio hangs from the field's top line, level with the
+ * photo beside it. */
+.home-prose > :first-child {
+    margin-top: 0;
+}
+
 .paper h2 {
-    font-size: 1.5rem;
-    margin: 2em 0 0.4em;
+    font-size: 5rem;
+    line-height: 0.95;
+    letter-spacing: -0.01em;
+    color: transparent;
+    -webkit-text-stroke: max(1px, 0.0134em) hsl(var(--accent1));
+    margin: 0 0 0.12em;
 }
 
 .paper h3 {
-    font-size: 1.2rem;
-    margin: 1.6em 0 0.3em;
+    font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    margin: 1.6em 0 0.5em;
+    text-wrap: balance;
 }
 
 .paper h2 + h3 {
     margin-top: 0.6em;
 }
 
-/* The highlighter — for a report's single load-bearing sentence. */
+/* The load-bearing sentence, underlined in ink. */
 .paper mark {
-    background: hsl(var(--accent2));
-    color: hsl(0 0% 0%);
-    padding: 0 0.15em;
+    background: none;
+    color: inherit;
+    text-decoration: underline 1px hsl(var(--foreground));
+    text-underline-offset: 4px;
 }
 
 .paper ul,
@@ -452,63 +452,502 @@ html {
 .paper figure {
     display: table;
     max-width: 100%;
-    margin: 1.3em auto;
+    margin: 1.6em auto;
+}
+
+/* A definite width with the height left to the image's proportions:
+ * the figure shrink-wraps to it, and on a phone max-width shrinks both
+ * sides together. */
+.figure-narrow img {
+    width: 22.5rem;
+}
+
+/* A click on a figure opens it full size. */
+.figure-plate {
+    display: block;
+    cursor: zoom-in;
 }
 
 .paper figcaption {
     display: table-caption;
     caption-side: bottom;
-    font-family: var(--font-plex-mono), monospace;
-    font-size: 0.75rem;
-    line-height: 1.5;
-    text-align: center;
-    margin-top: 0.6em;
+    font-size: 0.875rem;
+    line-height: 1.55;
+    text-align: left;
+    margin-top: 0.7em;
+}
+
+/* Tables are set booktabs-style: three rules (heavier above and below,
+ * a hairline under the header) and no grid. They are the one ruled
+ * element on the page — a table's columns need the alignment a rule
+ * gives them. Figures line up in tabular numerals; GFM column
+ * alignment (`---:`) survives because the default alignment only
+ * applies where the cell has none. */
+.paper-table {
+    margin: 1.6em 0;
+    overflow-x: auto;
 }
 
 .paper table {
-    font-family: var(--font-plex-mono), monospace;
-    font-size: 0.8rem;
-    line-height: 1.5;
+    margin: 0 auto;
     border-collapse: collapse;
-    margin: 1.5em 0;
-    display: block;
-    overflow-x: auto;
+    border-top: 1.5px solid hsl(var(--foreground));
+    border-bottom: 1.5px solid hsl(var(--foreground));
+    font-size: 1em;
+    line-height: 1.45;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Column heads stay on one line: a wrapped head misaligns its column,
+ * and the box above scrolls a table too wide for the screen. */
+.paper thead th {
+    border-bottom: 1px solid hsl(var(--foreground));
+    font-weight: 700;
+    white-space: nowrap;
 }
 
 .paper th,
 .paper td {
-    border: 1px solid hsl(var(--foreground) / 0.25);
-    padding: 0.4em 0.75em;
+    padding: 0.35em 0.6em;
+}
+
+@media (min-width: 640px) {
+    .paper th,
+    .paper td {
+        padding: 0.35em 0.9em;
+    }
+}
+
+.paper :is(th, td):not([align]) {
     text-align: left;
 }
 
-.paper th {
+/* A <tfoot> row summarises the rows above it (a difference, a mean):
+ * booktabs' midrule sets it off and bold says it is the result. */
+.paper tfoot td {
+    border-top: 1px solid hsl(var(--foreground));
     font-weight: 700;
-    background: hsl(var(--foreground) / 0.05);
 }
 
-.paper code {
+/* ── The homepage grid ───────────────────────────────────────────────
+ * Two equal fields a gulf apart; one 34rem column below 1024px. */
+.report-grid {
+    display: block;
+    max-width: 34rem;
+}
+
+@media (min-width: 1024px) {
+    .report-grid {
+        max-width: none;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: var(--space-gulf);
+        align-items: start;
+    }
+
+    .report-grid > * {
+        grid-column: 1;
+    }
+
+    .report-grid > .report-span {
+        grid-column: 1 / -1;
+    }
+
+    .report-grid > .report-aside {
+        grid-column: 2;
+    }
+}
+
+/* ── The report grid ─────────────────────────────────────────────────
+ * A narrow title column, then two equal text columns, a seam apart:
+ *
+ *   title, byline, venue          across the full width
+ *   section heads                 start in the title column, run across
+ *   finding heads                 stay in the title column
+ *   text with a figure or table   text in one column, visual in the other
+ *   several paragraphs            flow down both, breaking only between
+ *                                 paragraphs
+ *   findings without a visual     side by side, one to a column, each
+ *                                 under its own head
+ *
+ * All running text, the abstract and tables included, is one size; only
+ * captions and BibTeX are smaller. Below 1024px the title column becomes
+ * a spine beside one text column. */
+@media (min-width: 1024px) {
+    .report-head .report-title {
+        font-size: 3rem;
+    }
+
+    .report-section,
+    .findings,
+    .finding {
+        display: grid;
+        grid-template-columns:
+            calc((100% - 3 * var(--space-seam)) / 4)
+            repeat(2, minmax(0, 1fr));
+        column-gap: var(--space-seam);
+        align-items: start;
+    }
+
+    .report-section > h2,
+    .findings,
+    .findings > .finding {
+        grid-column: 1 / -1;
+    }
+
+    .section-body,
+    .finding-text {
+        grid-column: 2;
+    }
+
+    .section-visual,
+    .finding-visual {
+        grid-column: 3;
+    }
+
+    .section-body:last-child,
+    .finding-text:last-child,
+    .finding-pairs,
+    .report .bibtex-block {
+        grid-column: 2 / -1;
+    }
+
+    .section-body:last-child:has(> p + p),
+    .finding-text:last-child:has(> p + p) {
+        columns: 2;
+        column-gap: var(--space-seam);
+    }
+
+    .report :is(.section-body, .finding-text) > p {
+        margin: 0 0 0.9em;
+        break-inside: avoid;
+    }
+
+    .report :is(.section-body, .finding-text) > p:last-child {
+        margin-bottom: 0;
+    }
+
+    .finding {
+        align-items: first baseline;
+    }
+
+    .finding-body {
+        display: contents;
+    }
+
+    .report .finding > h3 {
+        margin: 0;
+        font-size: 1.375rem;
+        text-wrap: wrap;
+    }
+
+    .finding-pairs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-seam);
+        align-items: start;
+    }
+
+    /* Head and text share rows across the pair, so both texts start
+     * level when one head runs to two lines. */
+    .finding-pairs > .finding {
+        grid-row: span 2;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: subgrid;
+        row-gap: 0;
+        align-items: start;
+    }
+
+    .finding-pairs .finding-text {
+        grid-column: 1;
+    }
+
+    .report .finding-pairs h3 {
+        margin-bottom: 0.4em;
+    }
+
+    .report :is(th, td) {
+        padding-inline: 0.5em;
+    }
+
+    /* Level with the first line's capitals, not its line box. */
+    .report :is(.section-visual, .finding-visual) {
+        align-self: start;
+        margin-top: 0.45em;
+    }
+}
+
+/* Below 1024px the page is one 34rem column, centered: a phone held
+ * sideways is wider than the column, and a column pinned left leaves
+ * an empty strip beside it. */
+@media (max-width: 1023.98px) {
+    .page-column {
+        max-width: calc(34rem + 2 * var(--space-inset));
+    }
+}
+
+/* The homepage project list: citations fill both fields in reading
+ * order, two to a row on a wide screen. No rules or labels between
+ * them; the spacing groups them, tight within a citation and a seam
+ * between citations. */
+.entry-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-seam);
+    max-width: 34rem;
+}
+
+@media (min-width: 1024px) {
+    .entry-list {
+        max-width: none;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-seam) var(--space-gulf);
+        align-items: start;
+    }
+}
+
+/* Spacing makes the hierarchy: lines within a finding sit close,
+ * findings farther apart, sections farthest. */
+.report {
+    --section-gap: calc(var(--space-inset) + var(--space-stack));
+    margin-top: var(--section-gap);
+}
+
+.report-section {
+    margin-top: var(--section-gap);
+}
+
+.report > .report-section:first-child {
+    margin-top: 0;
+}
+
+.findings > * + *,
+.section-body + .findings {
+    margin-top: var(--space-seam);
+}
+
+.finding > h3,
+.section-body > :first-child,
+.section-visual > :first-child,
+.finding-text > :first-child,
+.finding-visual > :first-child {
+    margin-top: 0;
+}
+
+.section-visual,
+.finding-visual {
+    margin-top: var(--space-seam);
+}
+
+@media (max-width: 1023.98px) {
+    .finding-pairs > .finding + .finding {
+        margin-top: var(--space-seam);
+    }
+}
+
+/* A visual fills the width it is given: the figure is a plain block,
+ * and a table stretches its rules edge to edge. */
+.report figure {
+    display: block;
+    width: 100%;
+    margin: 0;
+}
+
+.report figure img,
+.report .figure-narrow img {
+    width: 100%;
+}
+
+.report figcaption {
+    display: block;
+}
+
+.report .paper-table {
+    margin: 0;
+}
+
+/* Below 1024px the title column narrows to a spine: the section head
+ * turns on its side, runs up the left edge, and stays on screen until
+ * its section ends. Everything else takes the one column beside it. */
+@media (max-width: 1023.98px) {
+    .report-section {
+        --spine: 2.875rem;
+        display: grid;
+        grid-template-columns: var(--spine) minmax(0, 1fr);
+        column-gap: var(--space-stack);
+        align-items: start;
+    }
+
+    .report-section > * {
+        grid-column: 2;
+        min-width: 0;
+    }
+
+    .report :is(.section-body, .finding-text) > :last-child {
+        margin-bottom: 0;
+    }
+
+    /* Three rows: the most a section holds is prose, a visual, and
+     * findings. The bottom margin is the space under the last line's
+     * baseline, so a name stops level with that line and leaves the
+     * screen with it. */
+    .report .report-section > h2 {
+        grid-column: 1;
+        grid-row: 1 / span 3;
+        position: sticky;
+        top: var(--space-inset);
+        margin: 0 0 0.625rem;
+        font-size: 3.5rem;
+        line-height: var(--spine);
+        white-space: nowrap;
+        writing-mode: vertical-rl;
+        transform: rotate(180deg);
+    }
+
+    .report thead th {
+        white-space: normal;
+        vertical-align: bottom;
+    }
+
+    .report :is(th, td) {
+        padding-inline: 0.3em;
+    }
+
+    .report :is(th, td):first-child {
+        padding-left: 0;
+    }
+
+    .report :is(th, td):last-child {
+        padding-right: 0;
+    }
+}
+
+/* On a phone, figures run off the right edge of the screen, which wins
+ * back the width the spine takes. */
+@media (max-width: 639.98px) {
+    .paper h3 {
+        font-size: 1.375rem;
+    }
+
+    .report figure:has(img) {
+        width: auto;
+        max-width: none;
+        margin-right: calc(-1 * var(--space-inset));
+    }
+
+    .report figure:has(img) figcaption {
+        padding-right: var(--space-inset);
+    }
+}
+
+/* A phone held sideways: the screen is short, so the display type
+ * drops to its smallest size and a figure never stands taller than
+ * the screen. The figure keeps its proportions, shrinking whole. */
+@media (orientation: landscape) and (max-height: 500px) {
+    .report-title,
+    .report-head .report-title {
+        font-size: 2rem;
+    }
+
+    .report .report-section > h2 {
+        font-size: 2.75rem;
+    }
+
+    .report figure img,
+    .report .figure-narrow img {
+        width: auto;
+        max-width: 100%;
+        max-height: 85svh;
+    }
+}
+
+.report table {
+    width: 100%;
+    margin: 0;
+}
+
+/* Spread across the whole measure, equal columns would scatter four
+ * numbers over the width. The label column takes the slack instead,
+ * so the numbers sit together at the right, each under its head. */
+.report :is(th, td):first-child {
+    width: 100%;
+    padding-left: 0;
+}
+
+.report :is(th, td):last-child {
+    padding-right: 0;
+}
+
+.report :is(.section-visual, .finding-visual) > * + * {
+    margin-top: 1.6em;
+}
+
+/* Display math starts where the prose does; KaTeX centers it by
+ * default. */
+.report .katex-display > .katex {
+    text-align: left;
+}
+
+/* The BibTeX entry: set as code, in mono,
+ * and scrolled sideways rather than rewrapped — a citation
+ * is copied, not read. */
+.paper pre.bibtex {
     font-family: var(--font-plex-mono), monospace;
-    font-size: 0.85em;
+    font-size: 0.8rem;
+    line-height: 1.6;
+    overflow-x: auto;
+    margin: 0;
 }
 
-/* The blockquote is the abstract: LaTeX sets it as a narrower measure
- * in slightly smaller roman type under a bold "Abstract." lead-in (the
- * report supplies that). No rule and no italics — the site draws no
- * rules, and seven italic lines are a texture, not an emphasis. */
-.paper blockquote {
-    font-size: 0.95em;
-    line-height: 1.65;
-    padding: 0 2em;
-    margin: 1.2em 0;
+.paper pre.bibtex code {
+    font-size: inherit;
 }
 
-/* Markdown `---` renders as whitespace, not a drawn rule — consistent
- * with SectionDivider and the site's no-rules policy. */
-.paper hr {
-    border: 0;
-    height: 0;
-    margin: 1.5rem 0;
+/* The block is as wide as its longest line, so its top-right corner,
+ * where the copy button sits, stays beside the entry it copies. The
+ * right padding is the button's lane: no line of the entry runs under
+ * it, even when the code scrolls on a phone. */
+.bibtex-block {
+    position: relative;
+    margin-top: 0.4em;
+    width: fit-content;
+    max-width: 100%;
+    padding-right: calc(var(--space-inset) + var(--space-stack));
+}
+
+.bibtex-block > button {
+    position: absolute;
+    top: 0;
+    right: 0;
+}
+
+/* Math is set in the text's own face at the text's own size. KaTeX
+ * ships Computer Modern-style fonts scaled to 1.21em, which made every
+ * formula larger than, and different from, the XITS around it. Letters,
+ * digits, and Greek take XITS (upright, or italic for variables),
+ * falling back to KaTeX's own fonts for the glyphs XITS lacks (the
+ * slash KaTeX overlays to build ≠); stretchy delimiters and large
+ * operators keep KaTeX's size fonts, whose metrics its layout depends
+ * on. */
+.paper .katex {
+    font-family: var(--font-xits), KaTeX_Main, serif;
+    font-size: 1em;
+}
+
+.paper .katex :is(.mathnormal, .mathit) {
+    font-family: var(--font-xits), KaTeX_Math, serif;
+    font-style: italic;
+}
+
+.paper .katex :is(.mathrm, .textrm, .mathbf) {
+    font-family: var(--font-xits), KaTeX_Main, serif;
+}
+
+/* KaTeX seats an accent by its own italic's slant; XITS italic leans
+ * further, so the hat over a variable moves right to its apex. */
+.paper .katex .accent .accent-body {
+    transform: translateX(0.14em);
 }
 
 /* Display math can be wide — scroll it, never the page. */

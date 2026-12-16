@@ -6,6 +6,7 @@ import path from 'path'
 import * as jsxRuntime from 'react/jsx-runtime'
 
 import { evaluate } from '@mdx-js/mdx'
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import rehypeKatex from 'rehype-katex'
 import rehypeSlug from 'rehype-slug'
@@ -14,9 +15,10 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 
 import { research } from '@/features/research/content'
+import rehypeReportLayout from '@/features/research/rehype-report-layout'
 import { mdxComponents } from '@/mdx-components'
 import Byline from '@/shared/ui/byline'
-import MeltLink from '@/shared/ui/melt-link'
+import CopyButton from '@/shared/ui/copy-button'
 
 import type { ResearchEntry } from '@/features/research/content'
 import type { Metadata } from 'next'
@@ -24,11 +26,11 @@ import type { ReactNode } from 'react'
 
 /* ── Document-action toolbar ───────────────────────────────────────────
  * Every project carries a predictable suite of links (Code · PDF · Demo),
- * set as a centered row of bare icons under the venue, where academic
- * project pages put them. The marks are recognizable on their own. */
+ * set as a row of bare icons under the venue, where academic project
+ * pages put them. The marks are recognizable on their own. */
 
 const strokeProps = {
-    className: 'h-8 w-8',
+    className: 'h-6 w-6',
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
@@ -49,7 +51,7 @@ const DOCUMENT_ACTIONS: {
         icon: (
             <svg
                 aria-hidden
-                className='h-8 w-8 fill-current'
+                className='h-6 w-6 fill-current'
                 viewBox='0 0 32 32'
             >
                 <path d='M16,2.345c7.735,0,14,6.265,14,14-.002,6.015-3.839,11.359-9.537,13.282-.7,.14-.963-.298-.963-.665,0-.473,.018-1.978,.018-3.85,0-1.312-.437-2.152-.945-2.59,3.115-.35,6.388-1.54,6.388-6.912,0-1.54-.543-2.783-1.435-3.762,.14-.35,.63-1.785-.14-3.71,0,0-1.173-.385-3.85,1.435-1.12-.315-2.31-.472-3.5-.472s-2.38,.157-3.5,.472c-2.677-1.802-3.85-1.435-3.85-1.435-.77,1.925-.28,3.36-.14,3.71-.892,.98-1.435,2.24-1.435,3.762,0,5.355,3.255,6.563,6.37,6.913-.403,.35-.77,.963-.893,1.872-.805,.368-2.818,.963-4.077-1.155-.263-.42-1.05-1.452-2.152-1.435-1.173,.018-.472,.665,.017,.927,.595,.332,1.277,1.575,1.435,1.978,.28,.787,1.19,2.293,4.707,1.645,0,1.173,.018,2.275,.018,2.607,0,.368-.263,.787-.963,.665-5.719-1.904-9.576-7.255-9.573-13.283,0-7.735,6.265-14,14-14Z' />
@@ -66,7 +68,7 @@ const DOCUMENT_ACTIONS: {
         icon: (
             <svg
                 aria-hidden
-                className='h-8 w-8 fill-current'
+                className='h-6 w-6 fill-current'
                 viewBox='0 0 26 28'
                 fillRule='evenodd'
             >
@@ -89,7 +91,7 @@ function DocumentActions({ entry }: { entry: ResearchEntry }) {
     const actions = DOCUMENT_ACTIONS.filter(action => entry[action.key])
     if (actions.length === 0) return null
     return (
-        <div className='flex flex-wrap justify-center gap-stack'>
+        <div className='flex flex-wrap gap-stack'>
             {actions.map(action => (
                 <a
                     key={action.key}
@@ -98,12 +100,26 @@ function DocumentActions({ entry }: { entry: ResearchEntry }) {
                     rel='noopener noreferrer'
                     aria-label={`${action.aria} (opens in a new tab)`}
                     title={action.aria}
-                    className='text-foreground transition-colors hover:text-accent1-text'
+                    className='-m-stack p-stack text-foreground transition-colors hover:text-accent1'
                 >
                     {action.icon}
                 </a>
             ))}
         </div>
+    )
+}
+
+/* Keeps a hyphenated word on one line: at display size, "Cross-" at
+ * the end of a line reads as a mistake. */
+function UnbrokenHyphens({ text }: { text: string }) {
+    return text.split(/(\S+-\S+)/).map((part, i) =>
+        i % 2 ? (
+            <span key={i} className='whitespace-nowrap'>
+                {part}
+            </span>
+        ) : (
+            part
+        )
     )
 }
 
@@ -135,7 +151,7 @@ async function compileReport(slug: string) {
     const { default: Report } = await evaluate(source, {
         ...jsxRuntime,
         remarkPlugins: [remarkFrontmatter, remarkGfm, remarkMath],
-        rehypePlugins: [rehypeSlug, rehypeKatex]
+        rehypePlugins: [rehypeSlug, rehypeKatex, rehypeReportLayout]
     })
     return Report
 }
@@ -151,73 +167,85 @@ export default async function ResearchReportPage({
 
     const Report = await compileReport(slug)
 
-    /* 40rem: ~80 characters per line of the 17px serif body — a reading
-     * measure. The old 48rem ran to ~95. */
+    /* The 64rem homepage column on a four-column grid (see "The
+     * report grid" in globals.css): titles start in the first column,
+     * all content in the second. */
     return (
-        <main className='container mx-auto max-w-[40rem] px-inset py-seam'>
-            {/* Running head — a quiet mono home link, held off the
-             * letterhead by the same seam that holds it off the top edge.
-             * MeltLink: going home melts the document into the white. */}
-            <nav className='font-mono text-sm'>
-                <MeltLink
+        <main className='page-column container mx-auto max-w-[64rem] px-inset py-seam'>
+            {/* Running head: a back arrow home, with the
+             * document's own links at the far end, held off the
+             * letterhead by the same seam that holds it off the top edge. */}
+            <nav className='flex items-center justify-between'>
+                <Link
                     href='/'
-                    className='text-foreground transition-colors hover:text-accent1-text'
+                    aria-label='Back to homepage'
+                    title='Homepage'
+                    className='-m-stack p-stack text-foreground transition-colors hover:text-accent1'
                 >
-                    ← ozanbayiz
-                </MeltLink>
+                    <svg {...strokeProps} aria-hidden>
+                        <path d='M22 12H3M11 4l-8 8 8 8' />
+                    </svg>
+                </Link>
+                <DocumentActions entry={entry} />
             </nav>
 
-            {/* Publication letterhead — a LaTeX \maketitle: centered XITS
-             * serif title, byline, and venue, all pure foreground (grey
-             * is banned; contrast comes from size and italics). Three
-             * groups, a stack apart: the title with its byline (an
-             * inline gap — the names belong to the title), the venue,
-             * and the document actions. */}
-            <header className='mt-seam flex flex-col items-center gap-stack text-center font-serif'>
-                <div className='flex flex-col items-center gap-inline'>
-                    {/* font-normal: a LaTeX title is roman, not bold — the
-                     * base h1 weight would read as a web headline. One
-                     * size at every width: at 5xl a long title ran to
-                     * four lines in the 40rem column; text-balance keeps
-                     * the last line from being a single word. */}
-                    <h1 className='text-balance text-4xl font-normal leading-tight'>
-                        {entry.title}
-                    </h1>
+            {/* The letterhead: Helvetica title, then the XITS byline and
+             * venue close under it, all across the full width and in pure
+             * foreground (grey is banned; contrast comes from size and
+             * italics). */}
+            <header className='report-head paper-head mt-seam'>
+                <h1 className='report-title'>
+                    <UnbrokenHyphens text={entry.title} />
+                </h1>
+                <div className='flex flex-col gap-inline font-serif text-paper'>
                     {entry.authors && (
-                        <p className='text-lg'>
+                        <p>
                             <Byline
                                 authors={entry.authors}
                                 offset='underline-offset-4'
                                 marks
                             />
                             {entry.authorsNote && (
-                                <span className='ml-stack text-sm'>
+                                <span className='ml-stack whitespace-nowrap'>
                                     {entry.authorsNote}
                                 </span>
                             )}
                         </p>
                     )}
+                    {entry.venue && <p className='italic'>{entry.venue}</p>}
                 </div>
-                {entry.venue && (
-                    <p className='text-base italic'>{entry.venue}</p>
-                )}
-                <DocumentActions entry={entry} />
             </header>
 
-            {/* The report owns its figures: the document opens with the
-             * abstract, as a paper does, and places Figure 1 itself with
-             * <Figure> where the text first needs it. */}
-            <article className='paper'>
+            <article className='paper report'>
                 <Report components={mdxComponents} />
+                {/* Citation: every project page ends with its BibTeX. The copy button sits at the block's top-right
+                 * corner, on the thing it copies. */}
+                {entry.bibtex && (
+                    <section
+                        className='report-section'
+                        aria-labelledby='citation'
+                    >
+                        <h2 id='citation'>Citation</h2>
+                        <div className='bibtex-block'>
+                            <pre className='bibtex'>
+                                <code>{entry.bibtex}</code>
+                            </pre>
+                            <CopyButton
+                                text={entry.bibtex}
+                                label='Copy BibTeX'
+                            />
+                        </div>
+                    </section>
+                )}
             </article>
 
-            <footer className='mt-seam text-center'>
-                <MeltLink
+            <footer className='mt-gulf text-center'>
+                <Link
                     href='/'
                     className='font-script text-4xl leading-none text-foreground'
                 >
                     ozanbayiz
-                </MeltLink>
+                </Link>
             </footer>
         </main>
     )
